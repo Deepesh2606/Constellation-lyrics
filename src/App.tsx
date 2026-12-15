@@ -14,7 +14,7 @@ import {
   DEFAULT_SETTINGS,
 } from './types';
 import {
-  Sparkles,
+  ArrowLeft,
   Maximize2,
   Minimize2,
   Terminal,
@@ -372,54 +372,43 @@ export default function App() {
       style={{ backgroundColor: settings.bgColor }}
     >
       {/* Top Bar / App Header */}
-      <header className="h-16 bg-[#0a0a0a]/95 backdrop-blur-md border-b border-neutral-800/80 px-4 md:px-6 flex items-center justify-between z-30 shrink-0 gap-3">
-        {/* Left: Branding & Tag */}
-        <div className="flex items-center gap-3">
+      <header className="h-14 bg-[#070709]/95 backdrop-blur-md border-b border-white/[0.09] px-3 sm:px-5 flex items-center justify-between z-30 shrink-0 gap-2 sm:gap-4">
+        {/* Left: Back to Showcase + Brand Wordmark */}
+        <div className="flex items-center gap-2.5 sm:gap-3.5 min-w-0">
           <button
             onClick={() => setViewMode('landing')}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/[0.08] hover:bg-white/[0.14] border border-white/[0.15] text-xs font-semibold text-white transition-all shadow"
+            className="min-h-9 px-2.5 sm:px-3 border border-white/14 hover:border-white/35 bg-[#0c0d12] text-xs font-mono uppercase tracking-wider text-[#d4d3ce] hover:text-white rounded-sm inline-flex items-center gap-1.5 transition-colors shrink-0 cursor-pointer"
             title="Return to Showcase Website"
           >
-            <span className="text-red-400">✦</span>
-            <span>Showcase Site</span>
+            <ArrowLeft className="w-3.5 h-3.5 text-[#d4ff3a]" />
+            <span className="hidden sm:inline">Showcase</span>
           </button>
-          <div
-            className="w-9 h-9 rounded-xl flex items-center justify-center border shadow-md transition-colors"
-            style={{
-              backgroundColor: `${settings.primaryColor}1a`,
-              color: settings.primaryColor,
-              borderColor: `${settings.primaryColor}55`,
-              boxShadow: `0 0 14px ${settings.glowColor}33`,
-            }}
-          >
-            <Sparkles className="w-5 h-5" />
-          </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-sm font-bold tracking-wider uppercase text-white">Constellation</h1>
-              <span
-                className="text-[10px] font-mono uppercase px-2 py-0.5 rounded-full font-semibold border transition-colors"
-                style={{
-                  backgroundColor: `${settings.primaryColor}22`,
-                  color: settings.primaryColor,
-                  borderColor: `${settings.primaryColor}40`,
-                }}
-              >
-                Spicetify App
-              </span>
-            </div>
-            <div className="text-[11px] text-neutral-400 hidden sm:block">
-              Synced Spotify Lyrics Starfield
-            </div>
+
+          <div className="flex items-center gap-2 min-w-0">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" className="shrink-0" aria-hidden="true">
+              <path
+                d="M4 17L10 9L16 14L20 6"
+                stroke={settings.primaryColor}
+                strokeWidth="1.6"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              <circle cx="4" cy="17" r="2" fill="#f5f3ee" />
+              <circle cx="10" cy="9" r="2.2" fill={settings.primaryColor} />
+              <circle cx="16" cy="14" r="2" fill="#f5f3ee" />
+              <circle cx="20" cy="6" r="2.4" fill={settings.primaryColor} />
+            </svg>
+            <h1 className="font-display font-extrabold text-xs sm:text-sm tracking-[0.14em] uppercase text-[#f5f3ee] truncate">
+              Constellation
+            </h1>
           </div>
         </div>
 
-        {/* Center: Quick Interactive Playback & Song Picker Buttons */}
-        <div className="flex items-center gap-2">
-          {/* Quick Play/Pause Button */}
+        {/* Center: Playback & Track Switcher (Desktop/Tablet) */}
+        <div className="hidden md:flex items-center gap-2">
           <button
             onClick={handleTogglePlay}
-            className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-neutral-900 border border-neutral-700 hover:border-white text-white text-xs font-semibold transition-all hover:bg-neutral-800 shadow-md"
+            className="min-h-9 px-3 border border-white/14 hover:border-white/35 bg-[#0c0d12] text-white text-xs font-mono uppercase tracking-wider rounded-sm inline-flex items-center gap-1.5 transition-colors cursor-pointer"
             title={isPlaying ? 'Pause Lyrics' : 'Play Lyrics'}
           >
             {isPlaying ? (
@@ -427,75 +416,71 @@ export default function App() {
             ) : (
               <Play className="w-3.5 h-3.5 fill-current ml-0.5" style={{ color: settings.primaryColor }} />
             )}
-            <span className="hidden md:inline">{isPlaying ? 'Pause' : 'Play'}</span>
+            <span>{isPlaying ? 'Pause' : 'Play'}</span>
           </button>
 
-          {/* Quick Song Switcher */}
-          <div className="relative">
-            <select
-              value={currentTrack.title}
-              onChange={(e) => {
-                const selected = PRESET_TRACKS.find((t) => t.title === e.target.value);
-                if (selected) {
-                  setCurrentTrack(selected);
-                  setCurrentTimeMs(0);
-                  smoothedProgressRef.current = 0;
-                }
-              }}
-              className="bg-neutral-900 text-xs font-medium text-neutral-200 border border-neutral-700 rounded-lg px-2.5 py-1.5 focus:outline-none cursor-pointer hover:bg-neutral-800 transition-colors"
-            >
-              {PRESET_TRACKS.map((t) => (
-                <option key={t.uri} value={t.title}>
-                  🎵 {t.title} - {t.artist}
-                </option>
-              ))}
-            </select>
-          </div>
+          <select
+            value={currentTrack.title}
+            onChange={(e) => {
+              const selected = PRESET_TRACKS.find((t) => t.title === e.target.value);
+              if (selected) {
+                setCurrentTrack(selected);
+                setCurrentTimeMs(0);
+                smoothedProgressRef.current = 0;
+              }
+            }}
+            aria-label="Select preset track"
+            className="h-9 bg-[#0c0d12] text-xs font-mono text-[#e5e4df] border border-white/14 hover:border-white/30 rounded-sm px-2.5 focus:outline-none focus:border-[#d4ff3a] cursor-pointer max-w-[230px]"
+          >
+            {PRESET_TRACKS.map((t) => (
+              <option key={t.uri} value={t.title}>
+                {t.title} — {t.artist}
+              </option>
+            ))}
+          </select>
 
-          {/* Search Songs Button */}
           <button
             onClick={() => setIsSearchOpen(true)}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-neutral-900 border border-neutral-700 hover:border-white text-neutral-300 hover:text-white text-xs font-medium transition-colors"
+            className="min-h-9 px-3 border border-white/14 hover:border-white/35 bg-[#0c0d12] text-[#d4d3ce] hover:text-white text-xs font-mono uppercase tracking-wider rounded-sm inline-flex items-center gap-1.5 transition-colors cursor-pointer"
             title="Search Any Song on LRCLIB"
           >
             <Search className="w-3.5 h-3.5" style={{ color: settings.primaryColor }} />
-            <span className="hidden lg:inline">Search Songs</span>
+            <span className="hidden lg:inline">Search</span>
           </button>
         </div>
 
-        {/* Right: Settings, Export, Fullscreen */}
-        <div className="flex items-center gap-2">
-          {/* Visual Settings Button (Colors, Font, Glow) */}
+        {/* Right: Search (mobile), Settings, Install, Fullscreen */}
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           <button
-            onClick={() => setIsSettingsOpen(true)}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-neutral-900 border border-neutral-700 hover:border-white text-white text-xs font-semibold transition-all hover:bg-neutral-850 shadow-md group"
-            style={{ borderColor: `${settings.primaryColor}55` }}
-            title="Customize colors, font family & size, glow intensity, and beacon styles"
+            onClick={() => setIsSearchOpen(true)}
+            className="md:hidden w-9 h-9 border border-white/14 bg-[#0c0d12] text-[#d4d3ce] hover:text-white rounded-sm flex items-center justify-center transition-colors cursor-pointer"
+            title="Search LRCLIB"
           >
-            <Sliders
-              className="w-4 h-4 transition-transform group-hover:rotate-45"
-              style={{ color: settings.primaryColor }}
-            />
-            <span className="hidden sm:inline">Settings</span>
+            <Search className="w-4 h-4" style={{ color: settings.primaryColor }} />
           </button>
 
-          {/* Big Vibrant "How to Use / Install to Spotify" Button */}
+          <button
+            onClick={() => setIsSettingsOpen(true)}
+            className="min-h-9 px-2.5 sm:px-3 border border-white/14 hover:border-white/35 bg-[#0c0d12] text-[#f5f3ee] text-xs font-mono uppercase tracking-wider rounded-sm inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+            title="Customize colors, font, glow, and star shapes"
+          >
+            <Sliders className="w-3.5 h-3.5" style={{ color: settings.primaryColor }} />
+            <span className="hidden sm:inline">Studio</span>
+          </button>
+
           <button
             onClick={() => setIsExportOpen(true)}
-            className="px-3.5 py-2 rounded-xl text-black text-xs font-bold flex items-center gap-2 transition-all shadow-md hover:scale-105 active:scale-95"
-            style={{
-              backgroundColor: settings.primaryColor,
-              boxShadow: `0 0 16px ${settings.glowColor}55`,
-            }}
+            className="min-h-9 px-3 sm:px-3.5 rounded-sm text-[#070709] text-xs font-bold font-mono uppercase tracking-wider inline-flex items-center gap-1.5 transition-opacity hover:opacity-90 cursor-pointer"
+            style={{ backgroundColor: settings.primaryColor }}
             title="View Spicetify install instructions and export files"
           >
-            <Terminal className="w-4 h-4 text-black" />
-            <span>How to Use</span>
+            <Terminal className="w-3.5 h-3.5 text-[#070709]" />
+            <span>Install</span>
           </button>
 
           <button
             onClick={toggleFullscreen}
-            className="p-2 rounded-lg bg-neutral-900 border border-neutral-800 text-neutral-400 hover:text-white transition-colors"
+            className="hidden sm:flex w-9 h-9 border border-white/14 bg-[#0c0d12] text-[#9b9a96] hover:text-white rounded-sm items-center justify-center transition-colors cursor-pointer"
             title="Toggle Fullscreen"
           >
             {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}

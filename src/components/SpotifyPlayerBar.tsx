@@ -53,7 +53,6 @@ export const SpotifyPlayerBar: React.FC<SpotifyPlayerBarProps> = ({
   onOpenSearch,
   onOpenExport,
   accentColor = '#d4ff3a',
-  glowColor = '#d4ff3a',
   volume = 0.85,
   isMuted = false,
   onVolumeChange,
@@ -73,195 +72,197 @@ export const SpotifyPlayerBar: React.FC<SpotifyPlayerBarProps> = ({
   };
 
   return (
-    <footer className="h-22 bg-[#0e0f14]/95 backdrop-blur-xl border-t border-neutral-800/80 px-4 md:px-6 flex items-center justify-between text-white select-none z-40 shrink-0 gap-4">
-      {/* Left: Track Info & Quick Switcher */}
-      <div className="flex items-center gap-3.5 w-1/4 min-w-[210px]">
-        {currentTrack.coverUrl ? (
-          <div className="relative group shrink-0">
-            <img
-              src={currentTrack.coverUrl}
-              alt={currentTrack.title}
-              className="w-14 h-14 rounded-xl shadow-lg object-cover border border-white/10 group-hover:scale-105 transition-transform"
-              style={{
-                boxShadow: `0 4px 16px rgba(0,0,0,0.5), 0 0 12px ${glowColor}25`,
-              }}
-            />
-            <div className="absolute inset-0 rounded-xl bg-gradient-to-br from-white/20 via-transparent to-transparent pointer-events-none" />
-          </div>
-        ) : (
-          <div
-            className="w-14 h-14 rounded-xl bg-neutral-800 border border-neutral-700 flex items-center justify-center transition-colors shrink-0 shadow-md"
-            style={{ color: accentColor }}
-          >
-            <ListMusic className="w-7 h-7" />
-          </div>
-        )}
-        <div className="flex flex-col overflow-hidden min-w-0 pr-1">
-          <div className="flex items-center gap-2">
-            <span className="text-sm sm:text-[15px] font-bold text-white truncate hover:underline cursor-pointer leading-snug">
-              {currentTrack.title || 'No Track'}
-            </span>
-            {isPlaying && (
-              <div className="flex items-end gap-0.5 h-2.5 shrink-0">
-                <span className="w-0.5 h-1.5 rounded-full animate-bounce" style={{ backgroundColor: accentColor }} />
-                <span className="w-0.5 h-2.5 rounded-full animate-bounce [animation-delay:0.15s]" style={{ backgroundColor: accentColor }} />
-                <span className="w-0.5 h-2 rounded-full animate-bounce [animation-delay:0.3s]" style={{ backgroundColor: accentColor }} />
+    <footer className="bg-[#090a0e]/95 backdrop-blur-xl border-t border-white/[0.09] px-3 sm:px-5 py-2.5 md:py-3 text-[#f5f3ee] select-none z-40 shrink-0">
+      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-2.5 md:gap-4">
+        {/* Top Row on Mobile / Left Column on Desktop: Track Info (+ compact transport on mobile) */}
+        <div className="flex items-center justify-between gap-3 md:w-1/4 md:min-w-[200px]">
+          <div className="flex items-center gap-3 min-w-0">
+            {currentTrack.coverUrl ? (
+              <img
+                src={currentTrack.coverUrl}
+                alt={currentTrack.title}
+                className="w-10 h-10 md:w-12 md:h-12 rounded-sm object-cover border border-white/12 shrink-0"
+              />
+            ) : (
+              <div
+                className="w-10 h-10 md:w-12 md:h-12 rounded-sm bg-[#121319] border border-white/12 flex items-center justify-center shrink-0"
+                style={{ color: accentColor }}
+              >
+                <ListMusic className="w-5 h-5" />
               </div>
             )}
-          </div>
-          <span className="text-xs sm:text-[12.5px] text-neutral-300 truncate hover:underline cursor-pointer font-medium">
-            {currentTrack.artist || 'Unknown Artist'}
-          </span>
-          {currentTrack.album && currentTrack.album !== currentTrack.title && (
-            <span className="text-[11px] text-neutral-500 truncate hidden sm:block">
-              {currentTrack.album}
-            </span>
-          )}
-        </div>
-      </div>
-
-      {/* Center: Controls & Scrubber */}
-      <div className="flex flex-col items-center gap-1.5 w-2/4 max-w-xl">
-        <div className="flex items-center gap-4">
-          <button
-            onClick={onPrevTrack}
-            className="text-neutral-400 hover:text-white p-1 rounded-full transition-colors"
-            title="Previous Song"
-          >
-            <SkipBack className="w-5 h-5 fill-current" />
-          </button>
-
-          {/* High-visibility Dynamic Play/Pause Button */}
-          <button
-            onClick={onTogglePlay}
-            className="w-10 h-10 rounded-full text-black flex items-center justify-center hover:scale-108 active:scale-95 transition-all shadow-md font-bold"
-            style={{
-              backgroundColor: accentColor,
-              boxShadow: `0 0 16px ${glowColor}66`,
-            }}
-            title={isPlaying ? 'Pause' : 'Play'}
-          >
-            {isPlaying ? (
-              <Pause className="w-5 h-5 fill-current text-black" />
-            ) : (
-              <Play className="w-5 h-5 fill-current text-black ml-0.5" />
-            )}
-          </button>
-
-          <button
-            onClick={onNextTrack}
-            className="text-neutral-400 hover:text-white p-1 rounded-full transition-colors"
-            title="Next Song"
-          >
-            <SkipForward className="w-5 h-5 fill-current" />
-          </button>
-        </div>
-
-        {/* Progress Bar */}
-        <div className="w-full flex items-center gap-2">
-          <span className="text-[11px] font-mono text-neutral-400 w-10 text-right">
-            {formatTime(currentTimeMs)}
-          </span>
-
-          <div
-            ref={progressBarRef}
-            onClick={handleProgressBarClick}
-            className="relative flex-1 h-1.5 bg-neutral-800 hover:h-2 rounded-full cursor-pointer group transition-all"
-          >
-            {/* Active filled bar */}
-            <div
-              className="absolute left-0 top-0 bottom-0 rounded-full transition-all duration-75 shadow-sm"
-              style={{
-                width: `${progressPercent}%`,
-                backgroundColor: accentColor,
-                boxShadow: `0 0 8px ${glowColor}80`,
-              }}
-            />
-            {/* Scrubber thumb */}
-            <div
-              className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3.5 h-3.5 bg-white rounded-full shadow-lg opacity-0 group-hover:opacity-100 transition-opacity"
-              style={{ left: `${progressPercent}%` }}
-            />
+            <div className="flex flex-col min-w-0">
+              <span className="text-xs sm:text-sm font-bold text-[#f5f3ee] truncate">
+                {currentTrack.title || 'No Track'}
+              </span>
+              <span className="text-[11px] sm:text-xs text-[#9b9a96] truncate">
+                {currentTrack.artist || 'Unknown Artist'}
+              </span>
+            </div>
           </div>
 
-          <span className="text-[11px] font-mono text-neutral-400 w-10">
-            {formatTime(duration)}
-          </span>
-        </div>
-      </div>
-
-      {/* Right: Actions, Search, Presets & Spicetify Modal */}
-      <div className="flex items-center justify-end gap-2.5 w-1/4 min-w-[200px]">
-        {/* Preset Selector */}
-        <div className="relative hidden xl:block">
-          <select
-            value={currentTrack.title}
-            onChange={(e) => {
-              const selected = presetTracks.find((t) => t.title === e.target.value);
-              if (selected) onSelectTrack(selected);
-            }}
-            className="bg-neutral-800 text-xs text-neutral-200 border border-neutral-700 rounded-lg px-2.5 py-1.5 focus:outline-none cursor-pointer hover:bg-neutral-750 transition-colors"
-          >
-            {presetTracks.map((t) => (
-              <option key={t.uri} value={t.title}>
-                {t.title} - {t.artist}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        {/* Audio Volume Controls (Web Simulator) */}
-        {onToggleMute && (
-          <div className="flex items-center gap-1.5 px-2 py-1 bg-neutral-900 border border-neutral-700/80 rounded-lg">
+          {/* Compact Mobile Transport */}
+          <div className="flex md:hidden items-center gap-1.5 shrink-0">
             <button
-              onClick={onToggleMute}
-              className="text-neutral-400 hover:text-white p-1 rounded transition-colors"
-              title={isMuted ? 'Unmute Audio' : 'Mute Audio'}
+              onClick={onPrevTrack}
+              className="w-9 h-9 text-[#9b9a96] hover:text-white flex items-center justify-center cursor-pointer"
+              title="Previous Song"
             >
-              {isMuted ? (
-                <VolumeX className="w-3.5 h-3.5 text-red-400" />
+              <SkipBack className="w-4 h-4 fill-current" />
+            </button>
+            <button
+              onClick={onTogglePlay}
+              className="w-9 h-9 rounded-sm text-[#070709] flex items-center justify-center font-bold cursor-pointer"
+              style={{ backgroundColor: accentColor }}
+              title={isPlaying ? 'Pause' : 'Play'}
+            >
+              {isPlaying ? (
+                <Pause className="w-4 h-4 fill-current text-[#070709]" />
               ) : (
-                <Volume2 className="w-3.5 h-3.5 text-neutral-300 hover:text-white" />
+                <Play className="w-4 h-4 fill-current text-[#070709] ml-0.5" />
               )}
             </button>
-            {onVolumeChange && (
-              <input
-                type="range"
-                min="0"
-                max="1"
-                step="0.05"
-                value={isMuted ? 0 : volume}
-                onChange={(e) => onVolumeChange(parseFloat(e.target.value))}
-                className="w-14 h-1 accent-red-500 bg-neutral-700 rounded-lg cursor-pointer"
-                title="Simulator Volume"
-              />
-            )}
+            <button
+              onClick={onNextTrack}
+              className="w-9 h-9 text-[#9b9a96] hover:text-white flex items-center justify-center cursor-pointer"
+              title="Next Song"
+            >
+              <SkipForward className="w-4 h-4 fill-current" />
+            </button>
           </div>
-        )}
+        </div>
 
-        {/* Live Search LRCLIB */}
-        <button
-          onClick={onOpenSearch}
-          className="px-3 py-1.5 text-neutral-200 hover:text-white bg-neutral-800 hover:bg-neutral-750 border border-neutral-700 rounded-lg flex items-center gap-1.5 text-xs font-medium transition-colors"
-          title="Search any song on LRCLIB"
-        >
-          <Search className="w-3.5 h-3.5" style={{ color: accentColor }} />
-          <span className="hidden sm:inline">Search Songs</span>
-        </button>
+        {/* Center Column: Desktop Transport + Universal Scrubber */}
+        <div className="flex flex-col items-center gap-1.5 flex-1 md:max-w-xl">
+          <div className="hidden md:flex items-center gap-4">
+            <button
+              onClick={onPrevTrack}
+              className="text-[#9b9a96] hover:text-white p-1.5 transition-colors cursor-pointer"
+              title="Previous Song"
+            >
+              <SkipBack className="w-4 h-4 fill-current" />
+            </button>
 
-        {/* Spicetify Install / Guide Button */}
-        <button
-          onClick={onOpenExport}
-          className="px-3 py-1.5 text-black rounded-lg flex items-center gap-1.5 text-xs font-bold transition-all shadow-md hover:scale-105 active:scale-95"
-          style={{
-            backgroundColor: accentColor,
-            boxShadow: `0 0 14px ${glowColor}50`,
-          }}
-          title="Install in Spotify / Spicetify"
-        >
-          <Terminal className="w-3.5 h-3.5 text-black" />
-          <span>How to Use</span>
-        </button>
+            <button
+              onClick={onTogglePlay}
+              className="w-9 h-9 rounded-sm text-[#070709] flex items-center justify-center hover:opacity-90 active:scale-95 transition-all font-bold cursor-pointer"
+              style={{ backgroundColor: accentColor }}
+              title={isPlaying ? 'Pause' : 'Play'}
+            >
+              {isPlaying ? (
+                <Pause className="w-4 h-4 fill-current text-[#070709]" />
+              ) : (
+                <Play className="w-4 h-4 fill-current text-[#070709] ml-0.5" />
+              )}
+            </button>
+
+            <button
+              onClick={onNextTrack}
+              className="text-[#9b9a96] hover:text-white p-1.5 transition-colors cursor-pointer"
+              title="Next Song"
+            >
+              <SkipForward className="w-4 h-4 fill-current" />
+            </button>
+          </div>
+
+          <div className="w-full flex items-center gap-2.5">
+            <span className="text-[11px] font-mono tabular-nums text-[#84837e] w-9 text-right shrink-0">
+              {formatTime(currentTimeMs)}
+            </span>
+
+            <div
+              ref={progressBarRef}
+              onClick={handleProgressBarClick}
+              className="relative flex-1 h-5 flex items-center cursor-pointer group"
+            >
+              <div className="w-full h-[3px] bg-white/14 overflow-hidden">
+                <div
+                  className="h-full transition-[width] duration-75"
+                  style={{
+                    width: `${progressPercent}%`,
+                    backgroundColor: accentColor,
+                  }}
+                />
+              </div>
+              <div
+                className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-2.5 h-2.5 bg-[#f5f3ee] opacity-0 group-hover:opacity-100 transition-opacity"
+                style={{ left: `${progressPercent}%` }}
+              />
+            </div>
+
+            <span className="text-[11px] font-mono tabular-nums text-[#84837e] w-9 shrink-0">
+              {formatTime(duration)}
+            </span>
+          </div>
+        </div>
+
+        {/* Right Column (Desktop): Volume, Presets, Search & Install */}
+        <div className="hidden md:flex items-center justify-end gap-2 w-1/4 min-w-[200px]">
+          <div className="hidden xl:block">
+            <select
+              value={currentTrack.title}
+              onChange={(e) => {
+                const selected = presetTracks.find((t) => t.title === e.target.value);
+                if (selected) onSelectTrack(selected);
+              }}
+              aria-label="Quick track selector"
+              className="h-8 bg-[#0e0f14] text-xs font-mono text-[#d4d3ce] border border-white/12 rounded-sm px-2 focus:outline-none cursor-pointer max-w-[150px]"
+            >
+              {presetTracks.map((t) => (
+                <option key={t.uri} value={t.title}>
+                  {t.title}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {onToggleMute && (
+            <div className="flex items-center gap-1.5 px-2 h-8 bg-[#0e0f14] border border-white/12 rounded-sm">
+              <button
+                onClick={onToggleMute}
+                className="text-[#9b9a96] hover:text-white p-0.5 transition-colors cursor-pointer"
+                title={isMuted ? 'Unmute Audio' : 'Mute Audio'}
+              >
+                {isMuted ? (
+                  <VolumeX className="w-3.5 h-3.5 text-[#d4ff3a]" />
+                ) : (
+                  <Volume2 className="w-3.5 h-3.5" />
+                )}
+              </button>
+              {onVolumeChange && (
+                <input
+                  type="range"
+                  min="0"
+                  max="1"
+                  step="0.05"
+                  value={isMuted ? 0 : volume}
+                  onChange={(e) => onVolumeChange(parseFloat(e.target.value))}
+                  className="w-14 h-1 accent-[#d4ff3a] bg-white/15 cursor-pointer"
+                  title="Simulator Volume"
+                />
+              )}
+            </div>
+          )}
+
+          <button
+            onClick={onOpenSearch}
+            className="h-8 px-2.5 text-[#d4d3ce] hover:text-white bg-[#0e0f14] border border-white/12 hover:border-white/30 rounded-sm inline-flex items-center gap-1.5 text-xs font-mono uppercase tracking-wider transition-colors cursor-pointer"
+            title="Search any song on LRCLIB"
+          >
+            <Search className="w-3.5 h-3.5" style={{ color: accentColor }} />
+            <span className="hidden lg:inline">Search</span>
+          </button>
+
+          <button
+            onClick={onOpenExport}
+            className="h-8 px-2.5 text-[#070709] rounded-sm inline-flex items-center gap-1.5 text-xs font-bold font-mono uppercase tracking-wider transition-opacity hover:opacity-90 cursor-pointer"
+            style={{ backgroundColor: accentColor }}
+            title="Install in Spotify / Spicetify"
+          >
+            <Terminal className="w-3.5 h-3.5 text-[#070709]" />
+            <span className="hidden lg:inline">Install</span>
+          </button>
+        </div>
       </div>
     </footer>
   );

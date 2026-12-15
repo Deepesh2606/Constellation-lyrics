@@ -70,38 +70,25 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       onClick={onClose}
     >
       <div
-        className="bg-[#121212] border border-neutral-800 rounded-2xl w-full max-w-2xl overflow-hidden shadow-2xl flex flex-col max-h-[90vh] animate-in fade-in zoom-in-95 duration-150"
+        className="bg-[#0b0c10] border border-white/14 rounded-sm w-full max-w-2xl overflow-hidden shadow-2xl flex flex-col max-h-[90vh]"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="px-5 py-4 border-b border-neutral-800/80 flex items-center justify-between bg-neutral-900/60">
-          <div className="flex items-center gap-3">
-            <div
-              className="w-9 h-9 rounded-xl flex items-center justify-center border shadow-md transition-colors"
-              style={{
-                backgroundColor: `${settings.primaryColor}1a`,
-                color: settings.primaryColor,
-                borderColor: `${settings.primaryColor}55`,
-                boxShadow: `0 0 12px ${settings.glowColor}40`,
-              }}
-            >
-              <Sliders className="w-5 h-5" />
-            </div>
-            <div>
-              <h2 className="text-base font-bold text-white flex items-center gap-2">
-                Constellation Visual Studio
-              </h2>
-              <p className="text-xs text-neutral-400">
-                Customize colors, celestial fonts, sync indicators, and glow
-              </p>
-            </div>
+        <div className="px-5 py-4 border-b border-white/10 flex items-center justify-between bg-[#0e0f14]">
+          <div>
+            <p className="font-mono text-[10px] uppercase tracking-[0.16em]" style={{ color: settings.primaryColor }}>
+              Visual Workbench
+            </p>
+            <h2 className="font-display font-bold text-base sm:text-lg text-[#f5f3ee]">
+              Constellation Studio
+            </h2>
           </div>
           <button
             onClick={onClose}
-            className="p-1.5 rounded-lg text-neutral-400 hover:text-white hover:bg-neutral-800 transition-colors"
+            className="w-9 h-9 rounded-sm border border-white/10 hover:border-white/30 text-[#9b9a96] hover:text-white flex items-center justify-center transition-colors cursor-pointer"
             title="Close"
           >
-            <X className="w-5 h-5" />
+            <X className="w-4 h-4" />
           </button>
         </div>
 
@@ -156,8 +143,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               />
               {settings.beaconStyle === 'reticle' && (
                 <div
-                  className="absolute inset-0 rounded-full border animate-ping"
-                  style={{ borderColor: settings.primaryColor, opacity: 0.5 }}
+                  className="absolute inset-0 rounded-full border"
+                  style={{ borderColor: settings.primaryColor, opacity: 0.6 }}
                 />
               )}
             </div>
@@ -501,15 +488,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 {/* Font Weight */}
                 <div>
                   <label className="text-xs font-semibold text-white block mb-2">Font Weight</label>
-                  <div className="grid grid-cols-5 gap-1.5">
+                  <div className="grid grid-cols-3 sm:grid-cols-5 gap-1.5">
                     {(['normal', 'medium', 'semibold', 'bold', 'black'] as FontWeight[]).map((weight) => (
                       <button
                         key={weight}
                         onClick={() => update({ fontWeight: weight })}
-                        className={`py-1.5 px-2 rounded-lg text-xs capitalize border transition-all ${
+                        className={`py-1.5 px-2 rounded-sm text-xs capitalize border transition-colors cursor-pointer ${
                           settings.fontWeight === weight
-                            ? 'bg-neutral-800 text-white border-white'
-                            : 'bg-neutral-900/60 border-neutral-800 text-neutral-400 hover:text-white'
+                            ? 'bg-white/10 text-white border-white'
+                            : 'bg-[#070709] border-white/10 text-[#9b9a96] hover:text-white'
                         }`}
                         style={{
                           borderColor: settings.fontWeight === weight ? settings.primaryColor : undefined,
@@ -582,11 +569,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <label className="text-xs font-bold uppercase tracking-wider text-neutral-400 block mb-2.5">
                   Celestial Glow & Radiance Intensity
                 </label>
-                <div className="grid grid-cols-5 gap-1.5">
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
                   {[
                     { id: 'off', label: 'Crisp Vector', desc: 'No blur' },
                     { id: 'subtle', label: 'Soft Aura', desc: '2.5px' },
-                    { id: 'normal', label: 'Neon Glow', desc: '5.0px (Default)' },
+                    { id: 'normal', label: 'Neon Glow', desc: '5.0px' },
                     { id: 'supernova', label: 'Supernova', desc: '8.5px' },
                     { id: 'hyperdrive', label: 'Hyperdrive', desc: '15px' },
                   ].map((level) => {
@@ -595,14 +582,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       <button
                         key={level.id}
                         onClick={() => update({ glowIntensity: level.id as GlowIntensity })}
-                        className={`p-2 rounded-xl border text-center transition-all ${
+                        className={`p-2 rounded-sm border text-center transition-colors cursor-pointer ${
                           isSelected
-                            ? 'bg-neutral-800 text-white border-white shadow-md'
-                            : 'bg-neutral-900/60 border-neutral-800 text-neutral-400 hover:text-white'
+                            ? 'bg-white/10 text-white border-white'
+                            : 'bg-[#070709] border-white/10 text-[#9b9a96] hover:text-white'
                         }`}
                         style={{
                           borderColor: isSelected ? settings.primaryColor : undefined,
-                          boxShadow: isSelected ? `0 0 12px ${settings.glowColor}40` : undefined,
                         }}
                       >
                         <div
@@ -611,7 +597,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         >
                           {level.label}
                         </div>
-                        <div className="text-[10px] text-neutral-500">{level.desc}</div>
+                        <div className="text-[10px] text-[#84837e]">{level.desc}</div>
                       </button>
                     );
                   })}
@@ -739,24 +725,23 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         </div>
 
         {/* Footer */}
-        <div className="px-5 py-3.5 border-t border-neutral-800 bg-neutral-900/80 flex items-center justify-between">
+        <div className="px-5 py-3.5 border-t border-white/10 bg-[#090a0e] flex items-center justify-between">
           <button
             onClick={onResetSettings}
-            className="flex items-center gap-1.5 text-xs text-neutral-400 hover:text-white transition-colors"
+            className="flex items-center gap-1.5 text-xs font-mono uppercase tracking-wider text-[#9b9a96] hover:text-white transition-colors cursor-pointer"
           >
             <RotateCcw className="w-3.5 h-3.5" />
-            <span>Reset to Defaults</span>
+            <span>Reset Defaults</span>
           </button>
 
           <button
             onClick={onClose}
-            className="px-5 py-2 rounded-xl font-bold text-xs text-black shadow-md transition-all hover:scale-105 active:scale-95"
+            className="px-5 py-2 rounded-sm font-mono font-bold uppercase tracking-wider text-xs text-[#070709] transition-opacity hover:opacity-90 cursor-pointer"
             style={{
               backgroundColor: settings.primaryColor,
-              boxShadow: `0 0 14px ${settings.glowColor}55`,
             }}
           >
-            Save & Enjoy
+            Done
           </button>
         </div>
       </div>

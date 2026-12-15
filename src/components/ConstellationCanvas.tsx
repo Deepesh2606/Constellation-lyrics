@@ -107,6 +107,7 @@ interface ConstellationCanvasProps {
   onOpenSearch?: () => void;
   onOpenSettings?: () => void;
   onOpenExport?: () => void;
+  embedded?: boolean;
 }
 
 export interface LinearCirclePos {
@@ -233,6 +234,7 @@ export function computeLinearCirclePos(
 export const ConstellationCanvas: React.FC<ConstellationCanvasProps> = ({
   parsedLines,
   currentTimeMs,
+  durationMs,
   isPlaying,
   trackTitle,
   trackArtist,
@@ -246,9 +248,11 @@ export const ConstellationCanvas: React.FC<ConstellationCanvasProps> = ({
   onNextTrack,
   onOpenSearch,
   onOpenSettings,
+  embedded = false,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
+  const cameraGroupRef = useRef<SVGGElement>(null);
   const beaconGroupRef = useRef<SVGGElement>(null);
   const progressLineRef = useRef<SVGLineElement>(null);
 
@@ -538,15 +542,25 @@ export const ConstellationCanvas: React.FC<ConstellationCanvasProps> = ({
     }
   }, [settings.starDensity]);
 
-  // Rebuild constellation layout when parsedLines or dimension changes
+  // Stable content signature so identical lyrics never trigger a layout reset or camera jump
+  const lyricsSignature = useMemo(() => {
+    if (!parsedLines || parsedLines.length === 0) return '';
+    return parsedLines.map((l) => `${l.timeMs}:${l.text}`).join('|');
+  }, [parsedLines]);
+
+  const parsedLinesRef = useRef(parsedLines);
+  parsedLinesRef.current = parsedLines;
+
+  // Rebuild constellation layout ONLY when actual lyrics content or star density changes
   useEffect(() => {
     if (!containerRef.current) return;
     const rect = containerRef.current.getBoundingClientRect();
-    const w = rect.width || window.innerWidth || 1000;
-    const h = rect.height || window.innerHeight || 700;
+    const w = rect.width > 0 ? rect.width : 1000;
+    const h = rect.height > 0 ? rect.height : 640;
     setDimensions({ width: w, height: h });
 
-    const newNodes = buildConstellationLayout(parsedLines, w, h, 56);
+    const currentLines = parsedLinesRef.current;
+    const newNodes = buildConstellationLayout(currentLines, w, h, 56);
     setNodes(newNodes);
     setAmbientStars(generateAmbientStars(starCount, w, h));
 
@@ -556,7 +570,7 @@ export const ConstellationCanvas: React.FC<ConstellationCanvasProps> = ({
       cameraRef.current.targetX = newNodes[0].x;
       cameraRef.current.targetY = newNodes[0].y;
     }
-  }, [parsedLines, starCount]);
+  }, [lyricsSignature, starCount]);
 
   // Window resize observer
   useEffect(() => {
@@ -719,69 +733,88 @@ export const ConstellationCanvas: React.FC<ConstellationCanvasProps> = ({
     };
   }, [coverPalettes, coverPaletteIdx, activeSection]);
 
-  // Ultra-smooth 60/120 FPS continuous linear positioning loop
+  // Keep live animation inputs in a ref so a single persistent rAF loop runs smoothly without 60Hz teardown
+  const liveAnimRef = useRef({
+    circlePos,
+    autoFollow,
+    dimensions,
+    zoomLevel,
+    cameraSmoothness: settings.cameraSmoothness || 0.06,
+    showProgressTrail: settings.showProgressTrail,
+  });
+  liveAnimRef.current = {
+    circlePos,
+    autoFollow,
+    dimensions,
+    zoomLevel,
+    cameraSmoothness: settings.cameraSmoothness || 0.06,
+    showProgressTrail: settings.showProgressTrail,
+  };
+
+  // Single persistent 60/120 FPS continuous linear positioning & camera lerp loop
   useEffect(() => {
     let animId: number;
 
     const loop = () => {
       animId = requestAnimationFrame(loop);
+      const {
+        circlePos: pos,
+        autoFollow: follow,
+        dimensions: dims,
+        zoomLevel: zoom,
+        cameraSmoothness,
+        showProgressTrail,
+      } = liveAnimRef.current;
 
-      if (circlePos) {
-        // 1. Direct high-precision transform update on the moving circle beacon
+      if (pos) {
         if (beaconGroupRef.current) {
           beaconGroupRef.current.style.display = 'block';
           beaconGroupRef.current.setAttribute(
             'transform',
-            `translate(${circlePos.x.toFixed(2)}, ${circlePos.y.toFixed(2)})`
+            `translate(${pos.x.toFixed(2)}, ${pos.y.toFixed(2)})`
           );
         }
 
-        // 2. Direct update of linear progress trail line
-        if (progressLineRef.current && settings.showProgressTrail && circlePos.progress > 0) {
+        if (progressLineRef.current && showProgressTrail && pos.progress > 0) {
           progressLineRef.current.style.display = 'block';
-          progressLineRef.current.setAttribute('x1', circlePos.currNode.x.toFixed(2));
-          progressLineRef.current.setAttribute('y1', circlePos.currNode.y.toFixed(2));
-          progressLineRef.current.setAttribute('x2', circlePos.x.toFixed(2));
-          progressLineRef.current.setAttribute('y2', circlePos.y.toFixed(2));
+          progressLineRef.current.setAttribute('x1', pos.currNode.x.toFixed(2));
+          progressLineRef.current.setAttribute('y1', pos.currNode.y.toFixed(2));
+          progressLineRef.current.setAttribute('x2', pos.x.toFixed(2));
+          progressLineRef.current.setAttribute('y2', pos.y.toFixed(2));
         } else if (progressLineRef.current) {
           progressLineRef.current.style.display = 'none';
         }
 
-        // 3. Camera target tracks the moving circle linearly
-        if (autoFollow) {
-          cameraRef.current.targetX = circlePos.x;
-          cameraRef.current.targetY = circlePos.y;
+        if (follow) {
+          cameraRef.current.targetX = pos.x;
+          cameraRef.current.targetY = pos.y;
         }
       } else if (beaconGroupRef.current) {
         beaconGroupRef.current.style.display = 'none';
         if (progressLineRef.current) progressLineRef.current.style.display = 'none';
       }
 
-      // Smooth camera lerp
-      const smoothness = settings.cameraSmoothness || 0.06;
+      const smoothness = cameraSmoothness || 0.06;
       cameraRef.current.x += (cameraRef.current.targetX - cameraRef.current.x) * smoothness;
       cameraRef.current.y += (cameraRef.current.targetY - cameraRef.current.y) * smoothness;
 
-      if (svgRef.current) {
-        const gTransform = svgRef.current.querySelector('#camera-viewport-group');
-        if (gTransform) {
-          const cx = dimensions.width / 2;
-          const cy = dimensions.height / 2;
-          const tx = cx - cameraRef.current.x * zoomLevel;
-          const ty = cy - cameraRef.current.y * zoomLevel;
-          gTransform.setAttribute(
-            'transform',
-            `translate(${tx.toFixed(2)}, ${ty.toFixed(2)}) scale(${zoomLevel})`
-          );
-        }
+      if (cameraGroupRef.current) {
+        const cx = dims.width / 2;
+        const cy = dims.height / 2;
+        const tx = cx - cameraRef.current.x * zoom;
+        const ty = cy - cameraRef.current.y * zoom;
+        cameraGroupRef.current.setAttribute(
+          'transform',
+          `translate(${tx.toFixed(2)}, ${ty.toFixed(2)}) scale(${zoom})`
+        );
       }
     };
 
     animId = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(animId);
-  }, [autoFollow, circlePos, dimensions, zoomLevel, settings.cameraSmoothness, settings.showProgressTrail]);
+  }, []);
 
-  // Mouse pan & zoom handlers
+  // Mouse & touch pan handlers
   const handleMouseDown = (e: React.MouseEvent) => {
     if (e.button !== 0) return;
     isDraggingRef.current = true;
@@ -805,11 +838,43 @@ export const ConstellationCanvas: React.FC<ConstellationCanvasProps> = ({
     isDraggingRef.current = false;
   };
 
-  const handleWheel = (e: React.WheelEvent) => {
-    e.preventDefault();
-    const factor = e.deltaY < 0 ? 1.08 : 0.92;
-    setZoomLevel((prev) => Math.min(2.2, Math.max(0.45, prev * factor)));
+  const handleTouchStart = (e: React.TouchEvent) => {
+    if (e.touches.length !== 1) return;
+    const t = e.touches[0];
+    isDraggingRef.current = true;
+    lastMousePosRef.current = { x: t.clientX, y: t.clientY };
   };
+
+  const handleTouchMove = (e: React.TouchEvent) => {
+    if (!isDraggingRef.current || e.touches.length !== 1) return;
+    const t = e.touches[0];
+    const dx = t.clientX - lastMousePosRef.current.x;
+    const dy = t.clientY - lastMousePosRef.current.y;
+    lastMousePosRef.current = { x: t.clientX, y: t.clientY };
+
+    setAutoFollow(false);
+    cameraRef.current.targetX -= dx / zoomLevel;
+    cameraRef.current.targetY -= dy / zoomLevel;
+    cameraRef.current.x -= dx / zoomLevel;
+    cameraRef.current.y -= dy / zoomLevel;
+  };
+
+  const handleTouchEnd = () => {
+    isDraggingRef.current = false;
+  };
+
+  // Non-passive wheel zoom only when full-screen / simulator (never trap landing-page scroll when embedded)
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el || embedded) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const factor = e.deltaY < 0 ? 1.08 : 0.92;
+      setZoomLevel((prev) => Math.min(2.2, Math.max(0.45, prev * factor)));
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, [embedded]);
 
   const handleRecenter = () => {
     setAutoFollow(true);
@@ -860,13 +925,15 @@ export const ConstellationCanvas: React.FC<ConstellationCanvasProps> = ({
     <div
       ref={containerRef}
       id="spicetify-constellation-root"
-      className="relative w-full h-full overflow-hidden select-none cursor-grab active:cursor-grabbing transition-colors duration-300"
+      className="relative w-full h-full overflow-hidden select-none cursor-grab active:cursor-grabbing transition-colors duration-300 touch-pan-y"
       style={{ backgroundColor: settings.bgColor, fontFamily: fontInfo.css }}
       onMouseDown={handleMouseDown}
       onMouseMove={handleMouseMove}
       onMouseUp={handleMouseUp}
       onMouseLeave={handleMouseUp}
-      onWheel={handleWheel}
+      onTouchStart={handleTouchStart}
+      onTouchMove={handleTouchMove}
+      onTouchEnd={handleTouchEnd}
     >
       {/* Dynamic Atmospheric Cover Aura Backdrop (Spotify mobile lyrics style) */}
       <div
@@ -925,7 +992,7 @@ export const ConstellationCanvas: React.FC<ConstellationCanvasProps> = ({
         </defs>
 
         {/* Dynamic Transformed Universe Group */}
-        <g id="camera-viewport-group">
+        <g ref={cameraGroupRef} id="camera-viewport-group">
           {/* Subtle Dynamic Nebula clouds in background */}
           {circlePos && (
             <circle
@@ -940,8 +1007,8 @@ export const ConstellationCanvas: React.FC<ConstellationCanvasProps> = ({
           {/* Ambient Twinkling Stars */}
           <g className="ambient-stars" pointerEvents="none">
             {ambientStars.map((star, sIdx) => {
-              const twinkle = Math.sin(Date.now() * star.speed + star.phase);
-              const op = Math.max(0.08, star.baseOpacity + twinkle * 0.15);
+              const twinkle = Math.sin(currentTimeMs * star.speed + star.phase);
+              const op = Math.max(0.08, star.baseOpacity + twinkle * 0.14);
               return (
                 <circle
                   key={`amb-${sIdx}`}
@@ -1280,50 +1347,45 @@ export const ConstellationCanvas: React.FC<ConstellationCanvasProps> = ({
       </svg>
 
       {/* Floating Canvas Controls (Top Right) */}
-      <div className="absolute top-4 right-4 flex items-center gap-2 z-20 pointer-events-auto">
+      <div className="absolute top-3 right-3 sm:top-4 sm:right-4 flex items-center gap-2 z-20 pointer-events-auto">
         <button
           onClick={handleRecenter}
-          className="px-3 py-1.5 text-xs font-semibold rounded-full flex items-center gap-1.5 transition-all backdrop-blur-md border shadow-sm"
+          className="px-2.5 sm:px-3 py-1.5 text-[11px] font-mono uppercase tracking-wider rounded-sm flex items-center gap-1.5 transition-colors backdrop-blur-md border cursor-pointer"
           style={{
-            backgroundColor: autoFollow ? `${settings.primaryColor}22` : '#18181bdf',
-            borderColor: autoFollow ? settings.primaryColor : '#3f3f46',
+            backgroundColor: autoFollow ? `${settings.primaryColor}18` : 'rgba(11, 12, 16, 0.85)',
+            borderColor: autoFollow ? `${settings.primaryColor}80` : 'rgba(255, 255, 255, 0.14)',
             color: autoFollow ? settings.primaryColor : '#d4d4d8',
-            boxShadow: autoFollow ? `0 0 12px ${settings.glowColor}40` : undefined,
           }}
           title="Keep camera focused on linearly moving lyrics"
         >
-          <Navigation className={`w-3.5 h-3.5 ${autoFollow ? 'rotate-45' : ''}`} />
-          {autoFollow ? 'Tracking Synced Lyrics' : 'Recenter Camera'}
+          <Navigation className={`w-3 h-3 ${autoFollow ? 'rotate-45' : ''}`} />
+          <span className="hidden sm:inline">{autoFollow ? 'Auto-Track' : 'Recenter'}</span>
         </button>
 
-        <div className="flex items-center bg-neutral-900/90 backdrop-blur-md border border-neutral-700 rounded-full p-0.5">
-          <button
-            onClick={() => setZoomLevel((z) => Math.min(2.2, z + 0.15))}
-            className="p-1.5 text-neutral-300 hover:text-white rounded-full transition-colors"
-            title="Zoom In"
-          >
-            <ZoomIn className="w-3.5 h-3.5" />
-          </button>
-          <span className="text-[11px] font-mono text-neutral-300 px-1.5">
-            {Math.round(zoomLevel * 100)}%
-          </span>
+        <div className="flex items-center bg-[#0b0c10]/85 backdrop-blur-md border border-white/15 rounded-sm">
           <button
             onClick={() => setZoomLevel((z) => Math.max(0.45, z - 0.15))}
-            className="p-1.5 text-neutral-300 hover:text-white rounded-full transition-colors"
+            className="p-1.5 text-neutral-400 hover:text-white transition-colors cursor-pointer"
             title="Zoom Out"
           >
             <ZoomOut className="w-3.5 h-3.5" />
+          </button>
+          <span className="text-[11px] font-mono tabular-nums text-neutral-300 px-1.5 min-w-[42px] text-center">
+            {Math.round(zoomLevel * 100)}%
+          </span>
+          <button
+            onClick={() => setZoomLevel((z) => Math.min(2.2, z + 0.15))}
+            className="p-1.5 text-neutral-400 hover:text-white transition-colors cursor-pointer"
+            title="Zoom In"
+          >
+            <ZoomIn className="w-3.5 h-3.5" />
           </button>
         </div>
       </div>
 
       {/* Interactive Helper Hint (Top Left) */}
-      <div className="absolute top-4 left-4 hidden md:flex items-center gap-2 px-3 py-1.5 bg-neutral-900/80 backdrop-blur-md border border-neutral-800 rounded-full text-[11px] text-neutral-400 pointer-events-none z-20">
-        <span
-          className="w-1.5 h-1.5 rounded-full shadow-sm"
-          style={{ backgroundColor: settings.primaryColor }}
-        />
-        <span>Click star to seek • Smooth linear sync • Drag to pan</span>
+      <div className="absolute top-3 left-3 sm:top-4 sm:left-4 hidden md:flex items-center gap-2 px-2.5 py-1.5 bg-[#0b0c10]/75 backdrop-blur-md border border-white/10 rounded-sm text-[11px] font-mono text-neutral-400 pointer-events-none z-20">
+        <span>Click any star to seek · Drag to pan</span>
       </div>
 
       {/* Status Overlay: Loading / Error / Empty state */}
@@ -1359,8 +1421,8 @@ export const ConstellationCanvas: React.FC<ConstellationCanvasProps> = ({
         </div>
       )}
 
-      {/* Aesthetic Floating iOS Now Playing Widget (Draggable & Resizable) */}
-      {isPinned && !isWidgetDismissed && trackTitle && (() => {
+      {/* Floating Now Playing Widget (Full Simulator Mode Only) */}
+      {!embedded && isPinned && !isWidgetDismissed && trackTitle && (() => {
         const isVertical = widgetSize.height >= 180 && widgetSize.height > widgetSize.width * 0.68;
         const isTall = widgetSize.height >= 120;
         const artSize = isTall
@@ -1688,133 +1750,117 @@ export const ConstellationCanvas: React.FC<ConstellationCanvasProps> = ({
         );
       })()}
 
-      {/* Track Info & Interactive Player Pill (Floating on Canvas) */}
-      <div
-        className="constellation-bottom-bar absolute bottom-6 left-1/2 -translate-x-1/2 flex items-center gap-3 px-5 py-2.5 bg-neutral-950/90 backdrop-blur-xl border rounded-full shadow-2xl z-20 pointer-events-auto max-w-[90%] transition-all"
-        style={{
-          borderColor: `${activeChroma.primary}55`,
-          boxShadow: `0 8px 32px rgba(0,0,0,0.8), 0 0 18px ${activeChroma.glow}30`,
-        }}
-      >
-        {/* Cover Art in bottom bar */}
-        {coverUrl && (
-          <img
-            src={coverUrl}
-            alt=""
-            className="w-8 h-8 rounded-lg object-cover shrink-0 border border-white/15 shadow-sm"
-          />
-        )}
+      {/* Track Info & Interactive Player Bar (Full Simulator Mode Only) */}
+      {!embedded && (
+        <div
+          className="constellation-bottom-bar absolute bottom-4 sm:bottom-6 left-1/2 -translate-x-1/2 flex items-center gap-2.5 sm:gap-3 px-3.5 sm:px-4 py-2 bg-[#0b0c10]/92 backdrop-blur-xl border rounded-md shadow-2xl z-20 pointer-events-auto max-w-[calc(100%-24px)] transition-colors"
+          style={{
+            borderColor: `${activeChroma.primary}55`,
+          }}
+        >
+          {coverUrl && (
+            <img
+              src={coverUrl}
+              alt=""
+              className="w-8 h-8 rounded-sm object-cover shrink-0 border border-white/15"
+            />
+          )}
 
-        {/* On-Canvas Play/Pause Button */}
-        {onTogglePlay && (
-          <button
-            onClick={(e) => {
-              e.stopPropagation();
-              onTogglePlay();
-            }}
-            className="w-8 h-8 rounded-full text-black flex items-center justify-center hover:scale-110 active:scale-95 transition-all shadow-md shrink-0 font-bold"
-            style={{
-              backgroundColor: activeChroma.primary,
-              boxShadow: `0 0 12px ${activeChroma.glow}66`,
-            }}
-            title={isPlaying ? 'Pause' : 'Play'}
-          >
-            {isPlaying ? (
-              <Pause className="w-4 h-4 fill-current text-black" />
-            ) : (
-              <Play className="w-4 h-4 fill-current text-black ml-0.5" />
-            )}
-          </button>
-        )}
-
-        {/* Track Title and Artist */}
-        <div className="flex flex-col overflow-hidden max-w-[220px] sm:max-w-xs">
-          <div className="text-xs sm:text-sm font-bold text-white truncate flex items-center gap-1.5">
-            <span
-              className={`inline-block w-2 h-2 rounded-full shrink-0 ${
-                isPlaying ? 'animate-pulse' : 'opacity-60'
-              }`}
+          {onTogglePlay && (
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                onTogglePlay();
+              }}
+              className="w-8 h-8 rounded-sm text-black flex items-center justify-center hover:opacity-90 active:scale-95 transition-all shrink-0 font-bold cursor-pointer"
               style={{
                 backgroundColor: activeChroma.primary,
-                boxShadow: `0 0 6px ${activeChroma.glow}`,
               }}
-            />
-            <span className="truncate">{trackTitle || 'Waiting for playback'}</span>
+              title={isPlaying ? 'Pause' : 'Play'}
+            >
+              {isPlaying ? (
+                <Pause className="w-4 h-4 fill-current text-black" />
+              ) : (
+                <Play className="w-4 h-4 fill-current text-black ml-0.5" />
+              )}
+            </button>
+          )}
+
+          <div className="flex flex-col overflow-hidden max-w-[160px] sm:max-w-xs">
+            <div className="text-xs sm:text-sm font-bold text-white truncate">
+              {trackTitle || 'Waiting for playback'}
+            </div>
+            {trackArtist && (
+              <div className="text-[11px] text-neutral-400 truncate">{trackArtist}</div>
+            )}
           </div>
-          {trackArtist && (
-            <div className="text-[11px] font-semibold text-neutral-300 truncate pl-3.5">{trackArtist}</div>
+
+          {onNextTrack && (
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                onNextTrack();
+              }}
+              className="p-1.5 text-neutral-400 hover:text-white rounded-sm hover:bg-white/5 transition-colors cursor-pointer"
+              title="Next Song"
+            >
+              <SkipForward className="w-4 h-4 fill-current" />
+            </button>
+          )}
+
+          <button
+            onClick={(e) => {
+              e.stopPropagation();
+              if (isWidgetDismissed) {
+                setIsWidgetDismissed(false);
+                setIsPinned(true);
+              } else {
+                setIsPinned((curr) => {
+                  const next = !curr;
+                  try {
+                    localStorage.setItem('constellation_pin_title', String(next));
+                  } catch (err) {}
+                  return next;
+                });
+              }
+            }}
+            className={`hidden sm:flex p-1.5 rounded-sm hover:bg-white/5 transition-colors cursor-pointer ${
+              isPinned && !isWidgetDismissed ? 'text-white' : 'text-neutral-500 hover:text-neutral-300'
+            }`}
+            style={isPinned && !isWidgetDismissed ? { color: activeChroma.primary } : {}}
+            title={isPinned && !isWidgetDismissed ? 'Hide Floating Now Playing Card' : 'Show Floating Now Playing Card'}
+          >
+            <Pin className={`w-4 h-4 ${isPinned && !isWidgetDismissed ? 'fill-current' : ''}`} />
+          </button>
+
+          {onOpenSearch && (
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                onOpenSearch();
+              }}
+              className="p-1.5 text-neutral-400 hover:text-white rounded-sm hover:bg-white/5 transition-colors cursor-pointer"
+              title="Search Song Lyrics"
+            >
+              <Search className="w-4 h-4" />
+            </button>
+          )}
+
+          {onOpenSettings && (
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                onOpenSettings();
+              }}
+              className="p-1.5 rounded-sm hover:bg-white/5 transition-colors cursor-pointer"
+              style={{ color: settings.primaryColor }}
+              title="Open Constellation Visual Settings"
+            >
+              <Sliders className="w-4 h-4" />
+            </button>
           )}
         </div>
-
-        {/* Skip to Next Song shortcut */}
-        {onNextTrack && (
-          <button
-            onClick={(e) => {
-              e.stopPropagation();
-              onNextTrack();
-            }}
-            className="p-1.5 text-neutral-400 hover:text-white rounded-full hover:bg-neutral-800 transition-colors"
-            title="Next Song"
-          >
-            <SkipForward className="w-4 h-4 fill-current" />
-          </button>
-        )}
-
-        {/* Pin Title Island Toggle (Replaces any reload/close buttons) */}
-        <button
-          onClick={(e) => {
-            e.stopPropagation();
-            if (isWidgetDismissed) {
-              setIsWidgetDismissed(false);
-              setIsPinned(true);
-            } else {
-              setIsPinned((curr) => {
-                const next = !curr;
-                try {
-                  localStorage.setItem('constellation_pin_title', String(next));
-                } catch (err) {}
-                return next;
-              });
-            }
-          }}
-          className={`p-1.5 rounded-full hover:bg-neutral-800 transition-colors ${
-            isPinned && !isWidgetDismissed ? 'text-white' : 'text-neutral-500 hover:text-neutral-300'
-          }`}
-          style={isPinned && !isWidgetDismissed ? { color: activeChroma.primary } : {}}
-          title={isPinned && !isWidgetDismissed ? 'Unpin / Hide Floating Title Island' : 'Pin / Show Floating Title Island'}
-        >
-          <Pin className={`w-4 h-4 ${isPinned && !isWidgetDismissed ? 'fill-current' : ''}`} />
-        </button>
-
-        {/* Search Songs shortcut */}
-        {onOpenSearch && (
-          <button
-            onClick={(e) => {
-              e.stopPropagation();
-              onOpenSearch();
-            }}
-            className="p-1.5 text-neutral-400 hover:text-white rounded-full hover:bg-neutral-800 transition-colors"
-            title="Search Song Lyrics"
-          >
-            <Search className="w-4 h-4" />
-          </button>
-        )}
-
-        {/* Settings Button Shortcut */}
-        {onOpenSettings && (
-          <button
-            onClick={(e) => {
-              e.stopPropagation();
-              onOpenSettings();
-            }}
-            className="p-1.5 rounded-full hover:bg-neutral-800 transition-colors"
-            style={{ color: settings.primaryColor }}
-            title="Open Constellation Visual Settings"
-          >
-            <Sliders className="w-4 h-4" />
-          </button>
-        )}
-      </div>
+      )}
     </div>
   );
 };

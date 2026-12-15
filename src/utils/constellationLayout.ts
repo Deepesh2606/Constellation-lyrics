@@ -1,5 +1,32 @@
 import { ParsedLine, ConstellationNode, AmbientStar } from '../types';
 
+/**
+ * Deterministic PRNG (Mulberry32) so a given song always builds
+ * the exact same constellation geometry without jumping or flickering.
+ */
+function createSeededRandom(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function hashLines(lines: ParsedLine[]): number {
+  let h = 2166136261;
+  for (let i = 0; i < lines.length; i++) {
+    const str = `${lines[i].timeMs}:${lines[i].text}`;
+    for (let j = 0; j < str.length; j++) {
+      h ^= str.charCodeAt(j);
+      h = Math.imul(h, 16777619);
+    }
+  }
+  return h >>> 0;
+}
+
 export function buildConstellationLayout(
   lines: ParsedLine[],
   width: number,
@@ -9,6 +36,7 @@ export function buildConstellationLayout(
   const nodes: ConstellationNode[] = [];
   if (!lines || !lines.length) return nodes;
 
+  const rand = createSeededRandom(hashLines(lines) || 1337);
   const placedPoints: { x: number; y: number }[] = [];
 
   const checkMinDistance = (x: number, y: number, minDist: number): boolean => {
@@ -32,24 +60,24 @@ export function buildConstellationLayout(
   lines.forEach((line, lIdx) => {
     // Progress the cluster forward in a celestial spiral/drift
     const clusterStep = 170 + (Math.sin(lIdx * 0.8) * 40 + 50);
-    clusterAngle += 0.45 + (Math.sin(lIdx) * 0.2);
+    clusterAngle += 0.45 + Math.sin(lIdx) * 0.2;
     currentClusterX += Math.cos(clusterAngle) * clusterStep;
     currentClusterY += Math.sin(clusterAngle) * clusterStep;
 
     const lineNodes: ConstellationNode[] = [];
     let lastX = currentClusterX;
     let lastY = currentClusterY;
-    let lineAngle = clusterAngle + (Math.sin(lIdx * 2) * 0.4);
+    let lineAngle = clusterAngle + Math.sin(lIdx * 2) * 0.4;
 
     line.words.forEach((wordObj, wIdx) => {
       let bestX = lastX;
       let bestY = lastY;
       let found = false;
 
-      // Try multiple candidate offsets from previous word in the line
+      // Try multiple deterministic candidate offsets from previous word in the line
       for (let attempt = 0; attempt < 28; attempt++) {
-        const dist = 75 + Math.random() * 65;
-        const deltaAngle = (Math.random() - 0.5) * (Math.PI * 0.7);
+        const dist = 75 + rand() * 65;
+        const deltaAngle = (rand() - 0.5) * (Math.PI * 0.7);
         const candAngle = lineAngle + deltaAngle;
         const candX = (wIdx === 0 ? currentClusterX : lastX) + Math.cos(candAngle) * dist;
         const candY = (wIdx === 0 ? currentClusterY : lastY) + Math.sin(candAngle) * dist;
@@ -106,16 +134,17 @@ export function buildConstellationLayout(
 }
 
 export function generateAmbientStars(count: number, width: number, height: number): AmbientStar[] {
+  const rand = createSeededRandom(count * 9973 + 42);
   const stars: AmbientStar[] = [];
-  const spread = Math.max(width, height) * 4;
+  const spread = Math.max(width, height, 900) * 4;
   for (let i = 0; i < count; i++) {
     stars.push({
-      x: (Math.random() - 0.5) * spread,
-      y: (Math.random() - 0.5) * spread,
-      r: Math.random() * 1.6 + 0.4,
-      baseOpacity: Math.random() * 0.35 + 0.1,
-      speed: Math.random() * 0.002 + 0.0008,
-      phase: Math.random() * Math.PI * 2,
+      x: (rand() - 0.5) * spread,
+      y: (rand() - 0.5) * spread,
+      r: rand() * 1.6 + 0.4,
+      baseOpacity: rand() * 0.35 + 0.1,
+      speed: rand() * 0.002 + 0.0008,
+      phase: rand() * Math.PI * 2,
     });
   }
   return stars;

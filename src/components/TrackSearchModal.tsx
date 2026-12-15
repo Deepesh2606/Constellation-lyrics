@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Search, Music, X, Sparkles, FileText, Check } from 'lucide-react';
+import { Search, Music, X, FileText } from 'lucide-react';
 import { searchLRCLIB } from '../utils/lrclib';
 import { LRCLibSearchResult, TrackInfo } from '../types';
 
@@ -22,7 +22,6 @@ export const TrackSearchModal: React.FC<TrackSearchModalProps> = ({
   const [isSearching, setIsSearching] = useState(false);
   const [searched, setSearched] = useState(false);
 
-  // Custom LRC state
   const [customTitle, setCustomTitle] = useState('Cosmic Melody');
   const [customArtist, setCustomArtist] = useState('Starlight Ensemble');
   const [customLrcText, setCustomLrcText] = useState(
@@ -63,188 +62,184 @@ export const TrackSearchModal: React.FC<TrackSearchModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
-      <div className="bg-[#121212] border border-neutral-800 rounded-2xl w-full max-w-2xl overflow-hidden shadow-2xl flex flex-col max-h-[85vh]">
+    <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-4">
+      <div className="bg-[#0b0c10] border border-white/14 rounded-sm w-full max-w-2xl overflow-hidden shadow-2xl flex flex-col max-h-[88vh]">
         {/* Header */}
-        <div className="px-6 py-4 border-b border-neutral-800 flex items-center justify-between bg-neutral-900/50">
-          <div className="flex items-center gap-3">
-            <div className="w-8 h-8 rounded-lg bg-[#d4ff3a]/15 text-[#d4ff3a] flex items-center justify-center border border-[#d4ff3a]/30">
-              <Search className="w-4 h-4" />
-            </div>
-            <div>
-              <h2 className="text-base font-semibold text-white">Find Synced Lyrics</h2>
-              <p className="text-xs text-neutral-400">Search millions of tracks on LRCLIB database</p>
-            </div>
+        <div className="px-5 py-4 border-b border-white/10 flex items-center justify-between bg-[#0e0f14]">
+          <div>
+            <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#d4ff3a] mb-0.5">
+              LRCLIB Database
+            </p>
+            <h2 className="font-display font-bold text-base sm:text-lg text-[#f5f3ee]">
+              Find Synced Lyrics
+            </h2>
           </div>
           <button
             onClick={onClose}
-            className="p-1.5 text-neutral-400 hover:text-white rounded-lg hover:bg-neutral-800 transition-colors"
+            className="w-9 h-9 text-[#9b9a96] hover:text-white border border-white/10 hover:border-white/30 rounded-sm flex items-center justify-center transition-colors cursor-pointer"
+            title="Close"
           >
-            <X className="w-5 h-5" />
+            <X className="w-4 h-4" />
           </button>
         </div>
 
-        {/* Tab selector */}
-        <div className="flex border-b border-neutral-800 px-6 bg-neutral-950/40">
+        {/* Tabs */}
+        <div className="flex border-b border-white/10 px-5 bg-[#090a0e]">
           <button
             onClick={() => setTab('search')}
-            className={`py-3 px-4 text-xs font-medium border-b-2 transition-all flex items-center gap-2 ${
+            className={`py-3 px-4 text-xs font-mono uppercase tracking-wider border-b-2 transition-colors flex items-center gap-2 cursor-pointer ${
               tab === 'search'
-                ? 'border-[#d4ff3a] text-[#d4ff3a]'
-                : 'border-transparent text-neutral-400 hover:text-white'
+                ? 'border-[#d4ff3a] text-[#d4ff3a] font-bold'
+                : 'border-transparent text-[#9b9a96] hover:text-white'
             }`}
           >
-            <Search className="w-4 h-4" />
+            <Search className="w-3.5 h-3.5" />
             LRCLIB Search
           </button>
           <button
             onClick={() => setTab('custom')}
-            className={`py-3 px-4 text-xs font-medium border-b-2 transition-all flex items-center gap-2 ${
+            className={`py-3 px-4 text-xs font-mono uppercase tracking-wider border-b-2 transition-colors flex items-center gap-2 cursor-pointer ${
               tab === 'custom'
-                ? 'border-[#d4ff3a] text-[#d4ff3a]'
-                : 'border-transparent text-neutral-400 hover:text-white'
+                ? 'border-[#d4ff3a] text-[#d4ff3a] font-bold'
+                : 'border-transparent text-[#9b9a96] hover:text-white'
             }`}
           >
-            <FileText className="w-4 h-4" />
+            <FileText className="w-3.5 h-3.5" />
             Custom LRC
           </button>
         </div>
 
-        {/* Search tab content */}
         {tab === 'search' && (
-          <div className="p-6 flex-1 flex flex-col overflow-hidden space-y-4">
+          <div className="p-5 flex-1 flex flex-col overflow-hidden space-y-4">
             <form onSubmit={handleSearch} className="flex gap-2">
-              <div className="relative flex-1">
-                <input
-                  type="text"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  placeholder="e.g. Arctic Monkeys 505 or Coldplay Yellow..."
-                  className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-4 py-2.5 text-sm text-white placeholder-neutral-500 focus:outline-none focus:border-[#d4ff3a] focus:ring-1 focus:ring-[#d4ff3a]"
-                  autoFocus
-                />
-              </div>
+              <input
+                type="text"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search artist or track (e.g. Daft Punk Instant Crush)..."
+                className="flex-1 bg-[#070709] border border-white/14 rounded-sm px-3.5 py-2.5 text-sm text-[#f5f3ee] placeholder-[#6f6e6a] focus:outline-none focus:border-[#d4ff3a]"
+                autoFocus
+              />
               <button
                 type="submit"
                 disabled={isSearching}
-                className="px-5 py-2.5 bg-[#d4ff3a] text-black font-semibold text-xs rounded-xl hover:bg-[#c2ed2c] disabled:opacity-50 transition-colors shrink-0 flex items-center gap-2 shadow-[0_0_12px_rgba(212,255,58,0.2)]"
+                className="px-5 py-2.5 bg-[#d4ff3a] text-[#070709] font-mono font-bold uppercase tracking-wider text-xs rounded-sm hover:bg-[#e1ff73] disabled:opacity-50 transition-colors shrink-0 cursor-pointer"
               >
-                {isSearching ? 'Searching...' : 'Search'}
+                {isSearching ? 'Searching' : 'Search'}
               </button>
             </form>
 
-            {/* Results list */}
-            <div className="flex-1 overflow-y-auto space-y-2 pr-1">
+            <div className="flex-1 overflow-y-auto divide-y divide-white/[0.07] border border-white/10 bg-[#070709]">
               {results.length > 0 &&
                 results.map((item) => {
                   const hasSynced = !!item.syncedLyrics;
                   return (
-                    <div
+                    <button
+                      type="button"
                       key={item.id}
+                      disabled={!hasSynced}
                       onClick={() => hasSynced && handlePickResult(item)}
-                      className={`p-3 rounded-xl border flex items-center justify-between transition-all ${
+                      className={`w-full p-3.5 flex items-center justify-between gap-3 text-left transition-colors ${
                         hasSynced
-                          ? 'bg-neutral-900/60 border-neutral-800 hover:border-[#d4ff3a]/50 hover:bg-neutral-900 cursor-pointer group'
-                          : 'bg-neutral-900/20 border-neutral-800/40 opacity-50 cursor-not-allowed'
+                          ? 'hover:bg-white/[0.04] cursor-pointer group'
+                          : 'opacity-45 cursor-not-allowed'
                       }`}
                     >
-                      <div className="flex items-center gap-3 overflow-hidden">
+                      <div className="flex items-center gap-3 min-w-0">
                         <div
-                          className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${
+                          className={`w-8 h-8 rounded-sm flex items-center justify-center shrink-0 border ${
                             hasSynced
-                              ? 'bg-[#d4ff3a]/10 text-[#d4ff3a] border border-[#d4ff3a]/30'
-                              : 'bg-neutral-800 text-neutral-500'
+                              ? 'bg-[#d4ff3a]/10 text-[#d4ff3a] border-[#d4ff3a]/30'
+                              : 'bg-white/[0.03] text-[#6f6e6a] border-white/10'
                           }`}
                         >
-                          <Music className="w-4 h-4" />
+                          <Music className="w-3.5 h-3.5" />
                         </div>
-                        <div className="overflow-hidden">
-                          <p className="text-sm font-medium text-white truncate group-hover:text-[#d4ff3a] transition-colors">
+                        <div className="min-w-0">
+                          <p className="text-sm font-semibold text-[#f5f3ee] truncate group-hover:text-[#d4ff3a] transition-colors">
                             {item.trackName}
                           </p>
-                          <p className="text-xs text-neutral-400 truncate">
-                            {item.artistName} {item.albumName ? `• ${item.albumName}` : ''}
+                          <p className="text-xs text-[#9b9a96] truncate">
+                            {item.artistName} {item.albumName ? `· ${item.albumName}` : ''}
                           </p>
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-2 shrink-0">
-                        {hasSynced ? (
-                          <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-[#d4ff3a]/15 text-[#d4ff3a] border border-[#d4ff3a]/30">
-                            Synced Lyrics Available
-                          </span>
-                        ) : (
-                          <span className="text-[11px] text-neutral-500">Plain text only</span>
-                        )}
-                        <span className="text-xs font-mono text-neutral-500">
+                      <div className="flex items-center gap-3 shrink-0 font-mono text-[11px]">
+                        <span className={hasSynced ? 'text-[#d4ff3a]' : 'text-[#6f6e6a]'}>
+                          {hasSynced ? 'SYNCED' : 'PLAIN'}
+                        </span>
+                        <span className="text-[#84837e] tabular-nums">
                           {Math.floor(item.duration / 60)}:
                           {(item.duration % 60).toString().padStart(2, '0')}
                         </span>
                       </div>
-                    </div>
+                    </button>
                   );
                 })}
 
               {searched && !isSearching && results.length === 0 && (
-                <div className="text-center py-10 text-neutral-400 text-sm">
-                  No lyrics found for &quot;{query}&quot;. Try a different query.
+                <div className="text-center py-10 text-[#9b9a96] text-sm px-4">
+                  No lyrics found for &quot;{query}&quot;. Try another artist or song title.
                 </div>
               )}
 
               {!searched && (
-                <div className="text-center py-12 text-neutral-500 text-xs">
-                  Enter an artist or track name above to search synced lyrics from LRCLIB.
+                <div className="text-center py-12 text-[#6f6e6a] font-mono text-xs px-4">
+                  Enter an artist or track title above to query LRCLIB synced lyrics.
                 </div>
               )}
             </div>
           </div>
         )}
 
-        {/* Custom LRC tab content */}
         {tab === 'custom' && (
-          <form onSubmit={handleApplyCustom} className="p-6 flex-1 flex flex-col space-y-3 overflow-y-auto">
-            <div className="grid grid-cols-2 gap-3">
+          <form onSubmit={handleApplyCustom} className="p-5 flex-1 flex flex-col space-y-3.5 overflow-y-auto">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-medium text-neutral-400 mb-1">Track Title</label>
+                <label className="block text-[11px] font-mono uppercase tracking-wider text-[#9b9a96] mb-1.5">
+                  Track Title
+                </label>
                 <input
                   type="text"
                   value={customTitle}
                   onChange={(e) => setCustomTitle(e.target.value)}
-                  className="w-full bg-neutral-950 border border-neutral-800 rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none focus:border-[#d4ff3a]"
+                  className="w-full bg-[#070709] border border-white/14 rounded-sm px-3 py-2 text-xs text-[#f5f3ee] focus:outline-none focus:border-[#d4ff3a]"
                   required
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-neutral-400 mb-1">Artist</label>
+                <label className="block text-[11px] font-mono uppercase tracking-wider text-[#9b9a96] mb-1.5">
+                  Artist
+                </label>
                 <input
                   type="text"
                   value={customArtist}
                   onChange={(e) => setCustomArtist(e.target.value)}
-                  className="w-full bg-neutral-950 border border-neutral-800 rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none focus:border-[#d4ff3a]"
+                  className="w-full bg-[#070709] border border-white/14 rounded-sm px-3 py-2 text-xs text-[#f5f3ee] focus:outline-none focus:border-[#d4ff3a]"
                   required
                 />
               </div>
             </div>
 
             <div className="flex-1 flex flex-col">
-              <label className="block text-xs font-medium text-neutral-400 mb-1">
-                LRC Lyrics (format: <code className="text-[#d4ff3a]">[mm:ss.xx] lyric line</code>)
+              <label className="block text-[11px] font-mono uppercase tracking-wider text-[#9b9a96] mb-1.5">
+                LRC Lyrics (<code className="text-[#d4ff3a]">[mm:ss.xx] line</code>)
               </label>
               <textarea
                 value={customLrcText}
                 onChange={(e) => setCustomLrcText(e.target.value)}
                 rows={9}
-                className="w-full flex-1 bg-neutral-950 border border-neutral-800 rounded-xl p-3 text-xs font-mono text-neutral-300 focus:outline-none focus:border-[#d4ff3a] resize-none"
-                placeholder="[00:00.00] First line of lyrics&#10;[00:04.50] Second line here"
+                className="w-full flex-1 bg-[#070709] border border-white/14 rounded-sm p-3 text-xs font-mono text-[#e5e4df] focus:outline-none focus:border-[#d4ff3a] resize-none"
+                placeholder="[00:00.00] First line of lyrics"
                 required
               />
             </div>
 
             <button
               type="submit"
-              className="w-full py-2.5 bg-[#d4ff3a] text-black font-semibold text-xs rounded-xl hover:bg-[#c2ed2c] transition-colors flex items-center justify-center gap-1.5 shadow-[0_0_12px_rgba(212,255,58,0.2)]"
+              className="w-full py-3 bg-[#d4ff3a] text-[#070709] font-mono font-bold uppercase tracking-wider text-xs rounded-sm hover:bg-[#e1ff73] transition-colors cursor-pointer"
             >
-              <Sparkles className="w-4 h-4" />
               Render Custom Constellation
             </button>
           </form>

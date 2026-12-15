@@ -1,16 +1,42 @@
 @import "tailwindcss";
 
+@theme {
+  --font-display: "Syne", sans-serif;
+  --font-serif-editorial: "Instrument Serif", Georgia, serif;
+  --font-sans: "DM Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
 @layer base {
+  html {
+    scroll-behavior: smooth;
+    background-color: #070709;
+    color: #f5f3ee;
+    font-family: var(--font-sans);
+  }
+
   body {
-    background-color: #0a0a0a;
-    color: #f3f4f6;
+    background-color: #070709;
+    color: #f5f3ee;
     margin: 0;
     padding: 0;
     overflow-x: hidden;
     overflow-y: auto;
-    user-select: none;
     -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
   }
+
+  h1, h2, h3 {
+    text-wrap: balance;
+  }
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-editorial {
+  font-family: var(--font-serif-editorial);
 }
 
 @keyframes celestial-drift {
@@ -30,14 +56,14 @@
 }
 
 ::-webkit-scrollbar-track {
-  background: #0a0a0a;
+  background: #070709;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #262626;
-  border-radius: 9999px;
+  background: #24262e;
+  border-radius: 2px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #404040;
+  background: #3a3d49;
 }

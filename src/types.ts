@@ -211,7 +211,7 @@ export const FONT_FAMILY_MAP: Record<
 > = {
   sans: {
     name: 'Modern Sans',
-    css: 'Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
+    css: '"DM Sans", -apple-system, BlinkMacSystemFont, sans-serif',
     description: 'Clean, legible modern interface typography',
   },
   orbitron: {
@@ -237,11 +237,11 @@ export const FONT_FAMILY_MAP: Record<
 };
 
 export const DEFAULT_SETTINGS: ConstellationSettings = {
-  themeId: 'crimson',
-  primaryColor: '#ef4444',
-  glowColor: '#ff3355',
-  bgColor: '#07080b',
-  pastColor: '#f87171',
+  themeId: 'lime',
+  primaryColor: '#d4ff3a',
+  glowColor: '#d4ff3a',
+  bgColor: '#070709',
+  pastColor: '#a4c442',
   futureColor: '#6b7280',
 
   fontFamily: 'sans',

@@ -1,733 +1,1107 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useMemo } from 'react';
 import {
-  Sparkles,
   Play,
   Pause,
+  Volume2,
+  VolumeX,
   Upload,
+  Terminal,
   Copy,
   Check,
-  ExternalLink,
-  ChevronDown,
-  Monitor,
-  Maximize2,
-  Sliders,
-  Type,
-  Music2,
-  Compass,
-  Zap,
-  Globe2,
-  ShieldCheck,
+  ArrowUpRight,
+  Plus,
+  Menu,
+  X,
   Video,
-  Eye,
-  Github,
-  Volume2,
-  VolumeX
+  Sparkles,
+  RotateCcw,
 } from 'lucide-react';
 import { ConstellationCanvas } from './ConstellationCanvas';
 import { PRESET_TRACKS } from '../utils/lrclib';
 import { parseLrc } from '../utils/lrcParser';
-import { DEFAULT_SETTINGS, ConstellationSettings } from '../types';
+import { ConstellationSettings, DEFAULT_SETTINGS, BeaconStyle } from '../types';
 
 interface ShowcaseLandingPageProps {
-  onOpenSimulator?: () => void;
+  onOpenSimulator: () => void;
 }
 
-export function ShowcaseLandingPage({ onOpenSimulator }: ShowcaseLandingPageProps) {
+const ACCENT_PRESETS = [
+  { name: 'Acid Lime', primary: '#d4ff3a', glow: '#b8e61e', tag: 'Default' },
+  { name: 'Cyber Cyan', primary: '#00f0ff', glow: '#38bdf8', tag: 'Synth' },
+  { name: 'Mars Crimson', primary: '#ff3366', glow: '#f43f5e', tag: 'After Hours' },
+  { name: 'Solar Amber', primary: '#fbbf24', glow: '#f59e0b', tag: 'Warm' },
+  { name: 'Electric Violet', primary: '#d946ef', glow: '#c084fc', tag: 'Nebula' },
+];
+
+const BEACON_STYLES: { id: BeaconStyle; label: string }[] = [
+  { id: 'reticle', label: 'Reticle' },
+  { id: 'orb', label: 'Orb' },
+  { id: 'ring', label: 'Ring' },
+  { id: 'minimal', label: 'Star' },
+];
+
+function formatTimecode(ms: number): string {
+  const totalSec = Math.max(0, Math.floor(ms / 1000));
+  const m = Math.floor(totalSec / 60);
+  const s = totalSec % 60;
+  return `${m}:${s.toString().padStart(2, '0')}`;
+}
+
+export const ShowcaseLandingPage: React.FC<ShowcaseLandingPageProps> = ({ onOpenSimulator }) => {
+  const [showcaseMode, setShowcaseMode] = useState<'live' | 'video'>('live');
+  const [selectedTrackIdx, setSelectedTrackIdx] = useState(0);
+  const [isLivePlaying, setIsLivePlaying] = useState(true);
+  const [liveTimeMs, setLiveTimeMs] = useState(14500);
+  const [selectedAccentIdx, setSelectedAccentIdx] = useState(0);
+  const [beaconStyle, setBeaconStyle] = useState<BeaconStyle>('reticle');
+
+  // Video showcase states
   const [videoSrc, setVideoSrc] = useState<string>('/demo.mp4');
-  const [videoLoaded, setVideoLoaded] = useState<boolean>(true);
-  const [isPlayingVideo, setIsPlayingVideo] = useState<boolean>(true);
-  const [isMuted, setIsMuted] = useState<boolean>(true);
-  const [activeScreenTab, setActiveScreenTab] = useState<'video' | 'live'>('video');
-  const [copiedStep, setCopiedStep] = useState<number | null>(null);
-  const [activeFaq, setActiveFaq] = useState<number | null>(null);
-  const [activeOs, setActiveOs] = useState<'mac' | 'win'>('mac');
+  const [videoError, setVideoError] = useState(false);
+  const [isVideoMuted, setIsVideoMuted] = useState(true);
+  const [isVideoPlaying, setIsVideoPlaying] = useState(true);
+  const [isDragOver, setIsDragOver] = useState(false);
+
+  // Navigation, OS installer, FAQ
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [osTab, setOsTab] = useState<'mac' | 'win'>('mac');
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [openFaq, setOpenFaq] = useState<number | null>(0);
 
   const videoRef = useRef<HTMLVideoElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const scrubberRef = useRef<HTMLDivElement>(null);
 
-  // Fallback demo state for live canvas inside mockup
-  const [demoTimeMs, setDemoTimeMs] = useState(12000);
-  const [isLivePlaying, setIsLivePlaying] = useState(true);
-  const sampleTrack = PRESET_TRACKS[0];
-  const sampleParsedLines = parseLrc(sampleTrack.presetLrc || '');
+  const activeTrack = PRESET_TRACKS[selectedTrackIdx] || PRESET_TRACKS[0];
+  const activeAccent = ACCENT_PRESETS[selectedAccentIdx] || ACCENT_PRESETS[0];
 
-  // Check if default video exists
+  // Memoize parsed lines so ConstellationCanvas never resets layout between frames
+  const parsedLines = useMemo(() => {
+    return parseLrc(activeTrack.presetLrc || '');
+  }, [activeTrack.presetLrc]);
+
+  // Memoize settings object so ConstellationCanvas receives stable references
+  const liveSettings = useMemo<ConstellationSettings>(
+    () => ({
+      ...DEFAULT_SETTINGS,
+      bgColor: '#070709',
+      primaryColor: activeAccent.primary,
+      glowColor: activeAccent.glow,
+      beaconStyle,
+      starDensity: 'medium',
+      glowIntensity: 'normal',
+    }),
+    [activeAccent.primary, activeAccent.glow, beaconStyle]
+  );
+
+  // Smooth 60fps rAF clock for Interactive Live Canvas (replaces choppy 250ms setInterval)
   useEffect(() => {
-    fetch('/demo.mp4', { method: 'HEAD' })
-      .then((res) => {
-        if (res.ok) {
-          setVideoLoaded(true);
-        }
-      })
-      .catch(() => {});
-  }, []);
+    if (showcaseMode !== 'live' || !isLivePlaying) return;
+    let rafId: number;
+    let lastTimestamp = performance.now();
+    const loopEnd = Math.min(activeTrack.durationMs || 95000, 95000);
 
-  // Handle local video drop / upload
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      const url = URL.createObjectURL(file);
-      setVideoSrc(url);
-      setVideoLoaded(true);
-      setActiveScreenTab('video');
-      setIsPlayingVideo(true);
-      setIsMuted(false);
-      if (videoRef.current) {
-        videoRef.current.muted = false;
-        videoRef.current.play().catch(() => {});
-      }
-    }
+    const tick = (now: number) => {
+      const dt = Math.min(100, now - lastTimestamp);
+      lastTimestamp = now;
+      setLiveTimeMs((prev) => {
+        const next = prev + dt;
+        return next >= loopEnd ? 0 : next;
+      });
+      rafId = requestAnimationFrame(tick);
+    };
+
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [showcaseMode, isLivePlaying, activeTrack.durationMs]);
+
+  const handleSelectTrack = (idx: number) => {
+    setSelectedTrackIdx(idx);
+    setLiveTimeMs(14000);
+    setIsLivePlaying(true);
+  };
+
+  const handleScrub = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (!scrubberRef.current) return;
+    const rect = scrubberRef.current.getBoundingClientRect();
+    const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    const maxMs = Math.min(activeTrack.durationMs || 95000, 95000);
+    setLiveTimeMs(ratio * maxMs);
+  };
+
+  const copyCommand = (text: string, id: string) => {
+    navigator.clipboard.writeText(text);
+    setCopiedId(id);
+    setTimeout(() => setCopiedId(null), 2000);
+  };
+
+  const handleVideoFile = (file: File) => {
+    if (!file.type.startsWith('video/')) return;
+    const url = URL.createObjectURL(file);
+    setVideoSrc(url);
+    setVideoError(false);
+    setShowcaseMode('video');
+    setIsVideoMuted(false);
+    setIsVideoPlaying(true);
+    setTimeout(() => {
+      videoRef.current?.play().catch(() => {});
+    }, 80);
   };
 
   const handleDrop = (e: React.DragEvent) => {
     e.preventDefault();
+    setIsDragOver(false);
     const file = e.dataTransfer.files?.[0];
-    if (file && (file.type.startsWith('video/') || file.name.endsWith('.mp4') || file.name.endsWith('.mov') || file.name.endsWith('.webm'))) {
-      const url = URL.createObjectURL(file);
-      setVideoSrc(url);
-      setVideoLoaded(true);
-      setActiveScreenTab('video');
-      setIsPlayingVideo(true);
-      setIsMuted(false);
-      if (videoRef.current) {
-        videoRef.current.muted = false;
-        videoRef.current.play().catch(() => {});
-      }
-    }
+    if (file) handleVideoFile(file);
   };
 
-  const toggleMute = (e?: React.MouseEvent) => {
-    if (e) e.stopPropagation();
-    if (!videoRef.current) return;
-    const nextMuted = !videoRef.current.muted;
-    videoRef.current.muted = nextMuted;
-    setIsMuted(nextMuted);
-    if (!nextMuted && videoRef.current.paused) {
-      videoRef.current.play().catch(() => {});
-      setIsPlayingVideo(true);
-    }
-  };
-
-  const toggleVideoPlayback = (e?: React.MouseEvent) => {
-    if (e) e.stopPropagation();
+  const toggleVideoPlay = () => {
     if (!videoRef.current) return;
     if (videoRef.current.paused) {
       videoRef.current.play().catch(() => {});
-      setIsPlayingVideo(true);
+      setIsVideoPlaying(true);
     } else {
       videoRef.current.pause();
-      setIsPlayingVideo(false);
+      setIsVideoPlaying(false);
     }
   };
 
-  const handleVideoClick = () => {
+  const toggleVideoMute = () => {
     if (!videoRef.current) return;
-    // On first user click anywhere on video, unmute and play music
-    if (isMuted) {
-      videoRef.current.muted = false;
-      setIsMuted(false);
-      if (videoRef.current.paused) {
-        videoRef.current.play().catch(() => {});
-        setIsPlayingVideo(true);
-      }
-    } else {
-      toggleVideoPlayback();
+    const nextMuted = !isVideoMuted;
+    videoRef.current.muted = nextMuted;
+    setIsVideoMuted(nextMuted);
+    if (!nextMuted && videoRef.current.paused) {
+      videoRef.current.play().catch(() => {});
+      setIsVideoPlaying(true);
     }
   };
 
-  const copyToClipboard = (text: string, stepIndex: number) => {
-    navigator.clipboard.writeText(text);
-    setCopiedStep(stepIndex);
-    setTimeout(() => setCopiedStep(null), 2000);
-  };
-
-  // Live timer tick for embedded canvas
-  useEffect(() => {
-    if (activeScreenTab !== 'live' || !isLivePlaying) return;
-    const interval = setInterval(() => {
-      setDemoTimeMs((prev) => (prev > 45000 ? 12000 : prev + 250));
-    }, 250);
-    return () => clearInterval(interval);
-  }, [activeScreenTab, isLivePlaying]);
-
-  const installStepsMac = [
-    {
-      title: 'Install Spicetify',
-      desc: 'If not already installed, install the lightweight Spicetify CLI:',
-      cmd: 'curl -fsSL https://spicetify.app/install.sh | sh'
-    },
-    {
-      title: 'Clone Constellation Repository',
-      desc: 'Download the Constellation custom application code:',
-      cmd: 'git clone https://github.com/Deepesh2606/Constellation-lyrics.git'
-    },
-    {
-      title: 'Link to Spicetify CustomApps',
-      desc: 'Create a direct symbolic link to your Spicetify CustomApps folder:',
-      cmd: 'mkdir -p "$(dirname "$(spicetify -c)")/CustomApps" && ln -sf "$(pwd)/Constellation-lyrics/CustomApps/constellation" "$(dirname "$(spicetify -c)")/CustomApps/constellation"'
-    },
-    {
-      title: 'Enable & Apply to Spotify',
-      desc: 'Register the custom app and inject it into your Spotify client:',
-      cmd: 'spicetify config custom_apps constellation && spicetify apply'
-    },
-    {
-      title: 'Launch in Spotify',
-      desc: 'Open Spotify and click Constellation in your left library sidebar!'
-    }
-  ];
-
-  const installStepsWin = [
-    {
-      title: 'Install Spicetify (PowerShell)',
-      desc: 'Open PowerShell as Administrator and run the official installer:',
-      cmd: 'iwr -useb https://raw.githubusercontent.com/spicetify/cli/main/install.ps1 | iex'
-    },
-    {
-      title: 'Clone Constellation Repository',
-      desc: 'Clone the repository to your local drive:',
-      cmd: 'git clone https://github.com/Deepesh2606/Constellation-lyrics.git'
-    },
-    {
-      title: 'Link to CustomApps (PowerShell)',
-      desc: 'Create a symbolic link in your Spicetify CustomApps directory:',
-      cmd: '$dir = Split-Path (spicetify -c); New-Item -ItemType SymbolicLink -Path "$dir\\CustomApps\\constellation" -Target "$((Get-Item .).FullName)\\Constellation-lyrics\\CustomApps\\constellation" -Force'
-    },
-    {
-      title: 'Enable & Apply to Spotify',
-      desc: 'Register and inject into Spotify:',
-      cmd: 'spicetify config custom_apps constellation; spicetify apply'
-    },
-    {
-      title: 'Launch in Spotify',
-      desc: 'Restart Spotify and click Constellation in the left navigation sidebar!'
-    }
-  ];
+  const installSteps = useMemo(
+    () =>
+      osTab === 'mac'
+        ? [
+            {
+              num: '01',
+              title: 'Install Spicetify CLI',
+              desc: 'If Spicetify is not yet configured on macOS or Linux, install the CLI first.',
+              cmd: 'curl -fsSL https://raw.githubusercontent.com/spicetify/cli/main/install.sh | sh',
+            },
+            {
+              num: '02',
+              title: 'Clone Repository',
+              desc: 'Download the Constellation source directly from GitHub.',
+              cmd: 'git clone https://github.com/Deepesh12369/constellation---spicetify-synced-lyrics.git',
+            },
+            {
+              num: '03',
+              title: 'Copy Into CustomApps',
+              desc: 'Place the custom app folder inside your Spicetify configuration directory.',
+              cmd: 'mkdir -p ~/.config/spicetify/CustomApps/constellation && cp -r constellation---spicetify-synced-lyrics/CustomApps/constellation/* ~/.config/spicetify/CustomApps/constellation/',
+            },
+            {
+              num: '04',
+              title: 'Register & Apply',
+              desc: 'Enable Constellation in your Spicetify config and patch the Spotify desktop client.',
+              cmd: 'spicetify config custom_apps constellation && spicetify apply',
+            },
+            {
+              num: '05',
+              title: 'Launch Inside Spotify',
+              desc: 'Open Spotify Desktop, start any track, and select Constellation from your left navigation sidebar.',
+              cmd: null,
+            },
+          ]
+        : [
+            {
+              num: '01',
+              title: 'Install Spicetify CLI',
+              desc: 'Run the official Spicetify PowerShell installer on Windows.',
+              cmd: 'iwr -useb https://raw.githubusercontent.com/spicetify/cli/main/install.ps1 | iex',
+            },
+            {
+              num: '02',
+              title: 'Clone Repository',
+              desc: 'Pull the Constellation files to your local machine.',
+              cmd: 'git clone https://github.com/Deepesh12369/constellation---spicetify-synced-lyrics.git',
+            },
+            {
+              num: '03',
+              title: 'Copy Into CustomApps',
+              desc: 'Move the constellation custom app folder into your AppData Spicetify directory.',
+              cmd: 'Copy-Item -Recurse -Force ".\\constellation---spicetify-synced-lyrics\\CustomApps\\constellation" "$env:APPDATA\\spicetify\\CustomApps\\constellation"',
+            },
+            {
+              num: '04',
+              title: 'Register & Apply',
+              desc: 'Enable Constellation and apply changes to Spotify Desktop.',
+              cmd: 'spicetify config custom_apps constellation; spicetify apply',
+            },
+            {
+              num: '05',
+              title: 'Launch Inside Spotify',
+              desc: 'Restart Spotify Desktop, play any song, and open Constellation from the sidebar.',
+              cmd: null,
+            },
+          ],
+    [osTab]
+  );
 
   const faqs = [
     {
-      q: 'How do I add my own screen recording to this showcase site?',
-      a: 'Simply record your screen in Spotify (using Cmd+Shift+5 on Mac or OBS), rename your video to "demo.mp4", and place it inside the "public/" folder of this project. You can also drag and drop any .mp4 file directly onto the laptop screen above to preview it immediately!'
+      q: 'Does Constellation require Spotify Premium or API keys?',
+      a: 'No. Synced lyrics are fetched directly from the open LRCLIB database using plain fetch requests, and track metadata is read locally from Spicetify.Player.data.',
     },
     {
-      q: 'Does Constellation support Hindi, Bollywood, and International songs?',
-      a: 'Yes! Constellation uses a multi-tiered fallback architecture (Spotify Official Native -> Netease Cloud -> LRCLIB with primary-artist smart matching -> Kugou). Non-Latin Unicode scripts (including Devanagari matras, CJK, and Cyrillic) are preserved without character stripping.'
+      q: 'Why does a song occasionally show "No lyrics found"?',
+      a: 'Constellation queries LRCLIB by exact track, artist, album, and duration, then falls back to fuzzy search. Instrumental or brand-new releases without community-synced LRC files display a clean fallback state.',
     },
     {
-      q: 'How does the Live Preview Eye button work in Settings?',
-      a: 'Just like in Spicy Lyrics, clicking the Eye (👁) button in the top-right corner of Constellation Settings makes the settings window fade out into a floating preview pill. This lets you observe your playing lyrics and theme adjustments in real-time, and you can tap anywhere to restore the menu.'
+      q: 'How do I customize star shapes, glow intensity, or fonts?',
+      a: 'Open the visual workbench inside the simulator or Spotify custom app to change star geometry, typography, bloom strength, starfield density, and camera smoothness. Changes persist automatically.',
     },
     {
-      q: 'What is the popped stream-end effect?',
-      a: 'When any lyric line ends, its terminal word triggers an elastic spring pop animation (expanding to 8.5px with an accentuated halo ring). Even as the song advances, the terminal words remain subtle celestial anchors so you can visually read where phrases started and finished.'
+      q: 'Will it break my existing Spicetify theme?',
+      a: 'Every rule is scoped to #spicetify-constellation-root so colors, fonts, and layout stay contained inside the Constellation view without leaking into Spotify’s native sidebar or player chrome.',
     },
-    {
-      q: 'How do I eliminate Bluetooth speaker audio delay?',
-      a: 'Open Constellation Settings (⚙) and head to the "Playback" tab. Use the real-time Audio Sync slider with dedicated -50ms and +50ms nudge buttons to calibrate early vocal attack and align your speakers with exact millisecond precision.'
-    }
   ];
 
-  const currentSteps = activeOs === 'mac' ? installStepsMac : installStepsWin;
+  const loopDurationMs = Math.min(activeTrack.durationMs || 95000, 95000);
+  const progressPct = Math.min(100, Math.max(0, (liveTimeMs / loopDurationMs) * 100));
 
   return (
-    <div className="min-h-screen bg-[#07080b] text-[#f0f2f5] font-sans antialiased selection:bg-red-500/30 selection:text-white relative overflow-x-hidden">
-      {/* Background Starlight & Ambient Aura Gradients */}
-      <div className="fixed inset-0 pointer-events-none z-0">
-        <div className="absolute top-[-10%] left-1/2 -translate-x-1/2 w-[1000px] h-[550px] bg-[radial-gradient(ellipse_at_center,rgba(239,68,68,0.12)_0%,rgba(244,63,94,0.06)_40%,transparent_75%)] blur-[90px]" />
-        <div className="absolute top-[40%] right-[-10%] w-[600px] h-[600px] bg-[radial-gradient(circle,rgba(225,29,72,0.06)_0%,transparent_70%)] blur-[100px]" />
-        <div className="absolute top-[70%] left-[-10%] w-[600px] h-[600px] bg-[radial-gradient(circle,rgba(239,68,68,0.06)_0%,transparent_70%)] blur-[110px]" />
-      </div>
+    <div className="min-h-screen bg-[#070709] text-[#f5f3ee] selection:bg-[#d4ff3a] selection:text-[#070709] overflow-x-clip">
+      {/* Subtle Architectural Coordinate Grid Backdrop */}
+      <div
+        className="fixed inset-0 pointer-events-none opacity-[0.035] z-0"
+        style={{
+          backgroundImage:
+            'linear-gradient(to right, rgba(245,243,238,0.5) 1px, transparent 1px), linear-gradient(to bottom, rgba(245,243,238,0.5) 1px, transparent 1px)',
+          backgroundSize: '72px 72px',
+        }}
+      />
 
-      {/* Floating Glass Navigation Header */}
-      <header className="fixed top-5 left-1/2 -translate-x-1/2 z-50 w-[92%] max-w-5xl">
-        <nav className="backdrop-blur-xl bg-[#0f1118]/75 border border-white/[0.08] rounded-full px-5 py-3 shadow-[0_16px_40px_rgba(0,0,0,0.6)] flex items-center justify-between transition-all">
-          <a href="#" className="flex items-center gap-2.5 group">
-            <div className="w-8 h-8 rounded-full bg-red-500/15 border border-red-500/40 flex items-center justify-center text-red-500 shadow-[0_0_14px_rgba(239,68,68,0.4)] group-hover:scale-105 transition-transform">
-              <Sparkles className="w-4 h-4 fill-current" />
-            </div>
-            <span className="font-bold text-sm tracking-tight text-white group-hover:text-red-400 transition-colors">
+      {/* 3-Zone Top Navigation Bar */}
+      <header className="sticky top-0 z-50 h-16 bg-[#070709]/92 backdrop-blur-md border-b border-white/[0.09]">
+        <div className="max-w-7xl mx-auto h-full px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4">
+          {/* Zone 1: Brand Wordmark */}
+          <a
+            href="#top"
+            className="flex items-center gap-2.5 text-[#f5f3ee] hover:text-[#d4ff3a] transition-colors shrink-0"
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path
+                d="M4 17L10 9L16 14L20 6"
+                stroke="#d4ff3a"
+                strokeWidth="1.6"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              <circle cx="4" cy="17" r="2" fill="#f5f3ee" />
+              <circle cx="10" cy="9" r="2.2" fill="#d4ff3a" />
+              <circle cx="16" cy="14" r="2" fill="#f5f3ee" />
+              <circle cx="20" cy="6" r="2.4" fill="#d4ff3a" />
+            </svg>
+            <span className="font-display font-extrabold text-sm tracking-[0.16em] uppercase">
               Constellation
             </span>
           </a>
 
-          <div className="hidden md:flex items-center gap-7 text-xs font-medium text-white/60">
-            <a href="#features" className="hover:text-white transition-colors">Features</a>
-            <a href="#demo" className="hover:text-white transition-colors">Watch Demo</a>
-            <a href="#install" className="hover:text-white transition-colors">Install</a>
-            <a href="#faq" className="hover:text-white transition-colors">FAQ</a>
-          </div>
-
-          <div className="flex items-center gap-3">
-            {onOpenSimulator && (
-              <button
-                onClick={onOpenSimulator}
-                className="hidden lg:flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold text-white/80 hover:text-white bg-white/[0.08] border border-white/[0.12] hover:bg-white/[0.16] transition-all"
-              >
-                <Sparkles className="w-3.5 h-3.5 text-red-400" />
-                <span>Web Simulator</span>
-              </button>
-            )}
-            <a
-              href="https://github.com/Deepesh2606/Constellation-lyrics"
-              target="_blank"
-              rel="noreferrer"
-              className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold text-white/70 hover:text-white bg-white/[0.05] border border-white/[0.08] hover:bg-white/[0.1] transition-all"
-            >
-              <Github className="w-3.5 h-3.5" />
-              <span>GitHub</span>
+          {/* Zone 2: Center Navigation (4 links) */}
+          <nav className="hidden md:flex items-center gap-8 text-[13px] font-medium text-[#9b9a96]">
+            <a href="#stage" className="hover:text-[#f5f3ee] transition-colors">
+              Live Stage
             </a>
-            <a
-              href="#install"
-              className="px-4 py-1.5 rounded-full text-xs font-bold text-white bg-red-600 hover:bg-red-500 shadow-[0_0_18px_rgba(239,68,68,0.45)] hover:shadow-[0_0_24px_rgba(239,68,68,0.65)] transition-all flex items-center gap-1.5"
-            >
-              <Zap className="w-3.5 h-3.5 fill-white" />
-              <span>Get for Spotify</span>
+            <a href="#architecture" className="hover:text-[#f5f3ee] transition-colors">
+              Architecture
             </a>
-          </div>
-        </nav>
-      </header>
+            <a href="#install" className="hover:text-[#f5f3ee] transition-colors">
+              Install
+            </a>
+            <a href="#faq" className="hover:text-[#f5f3ee] transition-colors">
+              FAQ
+            </a>
+          </nav>
 
-      {/* Hero Section */}
-      <main className="relative z-10 pt-36 pb-24 px-4 sm:px-6 max-w-6xl mx-auto flex flex-col items-center text-center">
-        {/* Eyebrow Badge Pill */}
-        <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/[0.04] border border-white/[0.09] text-[11.5px] font-medium text-white/80 shadow-[0_4px_16px_rgba(0,0,0,0.4)] mb-8 animate-fade-in backdrop-blur-md">
-          <span className="flex h-2 w-2 rounded-full bg-red-500 animate-pulse" />
-          <span>Constellation 2.4 for Spicetify</span>
-          <span className="text-white/30">|</span>
-          <span className="text-red-400 font-semibold">Synced Starlight Lyrics</span>
-        </div>
-
-        {/* Primary Headline */}
-        <h1 className="text-4xl sm:text-6xl md:text-7xl font-extrabold tracking-tight text-white max-w-4xl leading-[1.08] mb-6">
-          Lyrics written <br />
-          <span className="bg-gradient-to-r from-white via-rose-100 to-red-500 bg-clip-text text-transparent">
-            in the stars.
-          </span>
-        </h1>
-
-        {/* Subhead Description */}
-        <p className="text-base sm:text-lg md:text-xl text-white/55 max-w-2xl leading-relaxed mb-10 font-normal">
-          Real-time word-by-word synced starlight constellation lyrics, dynamic kinetic posters, and deep album artwork aura for Spotify.
-        </p>
-
-        {/* CTA Buttons */}
-        <div className="flex flex-wrap items-center justify-center gap-4 mb-16">
-          <a
-            href="#install"
-            className="px-6 py-3 rounded-full text-sm font-bold text-white bg-red-600 hover:bg-red-500 shadow-[0_0_25px_rgba(239,68,68,0.5)] hover:shadow-[0_0_35px_rgba(239,68,68,0.7)] transition-all flex items-center gap-2 group"
-          >
-            <span>Install in 5 Minutes</span>
-            <ExternalLink className="w-4 h-4 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
-          </a>
-          {onOpenSimulator && (
+          {/* Zone 3: Single Primary CTA + Mobile Toggle */}
+          <div className="flex items-center gap-2">
             <button
               onClick={onOpenSimulator}
-              className="px-6 py-3 rounded-full text-sm font-semibold text-white bg-white/[0.08] hover:bg-white/[0.14] border border-white/[0.12] transition-all flex items-center gap-2"
+              className="hidden sm:inline-flex items-center gap-1.5 h-10 px-4 bg-[#d4ff3a] hover:bg-[#e1ff73] text-[#070709] text-xs font-bold uppercase tracking-[0.08em] rounded-sm transition-colors cursor-pointer"
             >
-              <Sparkles className="w-4 h-4 text-red-400" />
-              <span>Launch Web Simulator</span>
-            </button>
-          )}
-          <a
-            href="https://github.com/Deepesh2606/Constellation-lyrics"
-            target="_blank"
-            rel="noreferrer"
-            className="px-6 py-3 rounded-full text-sm font-semibold text-white/80 hover:text-white bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] transition-all flex items-center gap-2"
-          >
-            <Github className="w-4 h-4" />
-            <span>Star on GitHub</span>
-          </a>
-        </div>
-
-        {/* MacBook Pro Showcase Frame with Video / Live Demo */}
-        <div id="demo" className="w-full max-w-5xl mt-4 mb-28">
-          {/* Mockup Mode Selector Switcher */}
-          <div className="flex items-center justify-center gap-2 mb-5">
-            <button
-              onClick={() => setActiveScreenTab('video')}
-              className={`px-4 py-2 rounded-full text-xs font-semibold flex items-center gap-2 transition-all ${
-                activeScreenTab === 'video'
-                  ? 'bg-white text-black shadow-lg shadow-white/10'
-                  : 'bg-white/[0.05] text-white/60 hover:text-white border border-white/[0.08]'
-              }`}
-            >
-              <Video className="w-3.5 h-3.5" />
-              <span>Screen Recording Video</span>
+              Open Simulator
+              <ArrowUpRight className="w-3.5 h-3.5" />
             </button>
             <button
-              onClick={() => setActiveScreenTab('live')}
-              className={`px-4 py-2 rounded-full text-xs font-semibold flex items-center gap-2 transition-all ${
-                activeScreenTab === 'live'
-                  ? 'bg-red-600 text-white shadow-lg shadow-red-600/30'
-                  : 'bg-white/[0.05] text-white/60 hover:text-white border border-white/[0.08]'
-              }`}
+              onClick={() => setMobileMenuOpen((v) => !v)}
+              className="md:hidden inline-flex items-center justify-center w-11 h-11 text-[#f5f3ee] border border-white/12 rounded-sm hover:border-white/30 transition-colors cursor-pointer"
+              aria-label={mobileMenuOpen ? 'Close menu' : 'Open menu'}
             >
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>Interactive Live Canvas</span>
+              {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
             </button>
           </div>
+        </div>
 
-          {/* MacBook Outer Frame Chassis */}
-          <div className="relative mx-auto rounded-[28px] p-3 sm:p-4 bg-gradient-to-b from-[#2a2d36] via-[#16181f] to-[#0c0d12] border border-white/[0.14] shadow-[0_30px_90px_rgba(0,0,0,0.85),0_0_100px_rgba(239,68,68,0.15)]">
-            {/* Ambient Lighting Rim Glow */}
-            <div className="absolute -inset-1 rounded-[30px] bg-gradient-to-r from-red-600/30 via-rose-500/10 to-red-600/30 -z-10 blur-xl opacity-75 pointer-events-none" />
+        {/* Mobile Drawer */}
+        {mobileMenuOpen && (
+          <div className="md:hidden border-b border-white/12 bg-[#0b0c10] px-4 py-4 space-y-1">
+            {[
+              { label: 'Live Stage', href: '#stage' },
+              { label: 'Architecture', href: '#architecture' },
+              { label: 'Install', href: '#install' },
+              { label: 'FAQ', href: '#faq' },
+            ].map((item) => (
+              <a
+                key={item.href}
+                href={item.href}
+                onClick={() => setMobileMenuOpen(false)}
+                className="flex items-center justify-between min-h-11 px-2 text-sm font-medium text-[#d4d3ce] hover:text-[#d4ff3a] border-b border-white/[0.06] last:border-b-0"
+              >
+                <span>{item.label}</span>
+                <ArrowUpRight className="w-4 h-4 opacity-50" />
+              </a>
+            ))}
+            <div className="pt-3">
+              <button
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  onOpenSimulator();
+                }}
+                className="w-full min-h-11 bg-[#d4ff3a] text-[#070709] text-xs font-bold uppercase tracking-[0.1em] rounded-sm flex items-center justify-center gap-2 cursor-pointer"
+              >
+                Open Full Simulator
+                <ArrowUpRight className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        )}
+      </header>
 
-            {/* Laptop Screen Display */}
-            <div
-              onDrop={handleDrop}
-              onDragOver={(e) => e.preventDefault()}
-              className="relative rounded-[18px] overflow-hidden bg-[#0a0b0e] border border-black/40 aspect-[16/10] flex items-center justify-center group"
-            >
-              {/* Web Notch Header */}
-              <div className="absolute top-0 left-1/2 -translate-x-1/2 w-36 h-4 bg-[#14161d] rounded-b-xl z-30 flex items-center justify-center">
-                <div className="w-2 h-2 rounded-full bg-[#050608] border border-white/20" />
+      <main id="top" className="relative z-10">
+        {/* HERO MASTHEAD */}
+        <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-10 sm:pt-14 lg:pt-18 pb-8 sm:pb-10">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-end">
+            <div className="lg:col-span-8">
+              <p className="font-mono text-[11px] sm:text-xs uppercase tracking-[0.18em] text-[#9b9a96] mb-4">
+                Spicetify Custom App · LRCLIB Synced Lyrics · Real-Time SVG
+              </p>
+              <h1
+                className="font-display font-extrabold tracking-[-0.035em] leading-[0.94] text-[#f5f3ee] uppercase"
+                style={{ fontSize: 'clamp(2.5rem, 6.2vw, 5.2rem)' }}
+              >
+                Spotify lyrics,
+                <br />
+                drawn in{' '}
+                <span className="font-editorial italic font-normal lowercase tracking-normal text-[#d4ff3a]">
+                  starlight.
+                </span>
+              </h1>
+            </div>
+
+            <div className="lg:col-span-4 flex flex-col gap-5 lg:pb-1.5">
+              <p className="text-sm sm:text-[15px] leading-relaxed text-[#a8a7a2]">
+                Every word plots as a luminous star node connected along its lyric line. A
+                camera-tracked beacon glides in real time with your Spotify playback.
+              </p>
+              <div className="flex flex-wrap items-center gap-3">
+                <button
+                  onClick={onOpenSimulator}
+                  className="min-h-11 px-5 bg-[#d4ff3a] hover:bg-[#e1ff73] text-[#070709] text-xs font-bold uppercase tracking-[0.09em] rounded-sm inline-flex items-center gap-2 transition-colors cursor-pointer"
+                >
+                  Launch Web Simulator
+                  <ArrowUpRight className="w-4 h-4" />
+                </button>
+                <a
+                  href="#install"
+                  className="min-h-11 px-5 border border-white/18 hover:border-white/45 text-[#f5f3ee] text-xs font-semibold uppercase tracking-[0.09em] rounded-sm inline-flex items-center gap-2 transition-colors"
+                >
+                  <Terminal className="w-3.5 h-3.5 text-[#d4ff3a]" />
+                  Install CLI
+                </a>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* OBSERVATORY INTERACTIVE STAGE */}
+        <section id="stage" className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-20 sm:pb-24">
+          <div className="border border-white/12 bg-[#0a0b0e] overflow-hidden">
+            {/* Stage Instrument Header */}
+            <div className="border-b border-white/10 px-3 sm:px-5 py-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3 bg-[#0c0d12]">
+              {/* Mode Switcher */}
+              <div className="flex items-center gap-1.5 overflow-x-auto">
+                <button
+                  onClick={() => setShowcaseMode('live')}
+                  className={`min-h-9 px-3.5 text-xs font-mono uppercase tracking-wider rounded-sm border transition-colors inline-flex items-center gap-2 shrink-0 cursor-pointer ${
+                    showcaseMode === 'live'
+                      ? 'bg-[#d4ff3a] text-[#070709] border-[#d4ff3a] font-bold'
+                      : 'bg-transparent text-[#9b9a96] border-white/10 hover:text-[#f5f3ee] hover:border-white/25'
+                  }`}
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  01 Live Canvas
+                </button>
+                <button
+                  onClick={() => setShowcaseMode('video')}
+                  className={`min-h-9 px-3.5 text-xs font-mono uppercase tracking-wider rounded-sm border transition-colors inline-flex items-center gap-2 shrink-0 cursor-pointer ${
+                    showcaseMode === 'video'
+                      ? 'bg-[#d4ff3a] text-[#070709] border-[#d4ff3a] font-bold'
+                      : 'bg-transparent text-[#9b9a96] border-white/10 hover:text-[#f5f3ee] hover:border-white/25'
+                  }`}
+                >
+                  <Video className="w-3.5 h-3.5" />
+                  02 Demo Reel
+                </button>
               </div>
 
-              {/* TAB A: Video Player */}
-              {activeScreenTab === 'video' && (
-                <>
-                  {videoLoaded ? (
-                    <div className="relative w-full h-full cursor-pointer" onClick={handleVideoClick}>
+              {/* Contextual Controls */}
+              {showcaseMode === 'live' ? (
+                <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+                  {/* Track Picker */}
+                  <div className="flex items-center gap-1 overflow-x-auto max-w-full">
+                    {PRESET_TRACKS.map((track, idx) => (
+                      <button
+                        key={track.uri}
+                        onClick={() => handleSelectTrack(idx)}
+                        className={`min-h-8 px-2.5 text-[11px] font-mono rounded-sm border transition-colors whitespace-nowrap cursor-pointer ${
+                          selectedTrackIdx === idx
+                            ? 'border-[#d4ff3a]/70 bg-[#d4ff3a]/12 text-[#d4ff3a]'
+                            : 'border-white/10 text-[#9b9a96] hover:text-[#f5f3ee] hover:border-white/25'
+                        }`}
+                      >
+                        {track.title}
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* Beacon Style Toggle (Desktop) */}
+                  <div className="hidden xl:flex items-center border border-white/10 rounded-sm overflow-hidden">
+                    {BEACON_STYLES.map((style) => (
+                      <button
+                        key={style.id}
+                        onClick={() => setBeaconStyle(style.id)}
+                        className={`px-2.5 py-1 text-[10px] font-mono uppercase tracking-wider transition-colors cursor-pointer ${
+                          beaconStyle === style.id
+                            ? 'bg-white/14 text-[#f5f3ee]'
+                            : 'text-[#84837e] hover:text-[#f5f3ee]'
+                        }`}
+                      >
+                        {style.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => fileInputRef.current?.click()}
+                    className="min-h-8 px-3 border border-white/15 hover:border-[#d4ff3a] text-xs font-mono text-[#d4d3ce] hover:text-[#d4ff3a] rounded-sm inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <Upload className="w-3.5 h-3.5" />
+                    Load Local Video
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* Main Viewport */}
+            <div className="relative w-full h-[420px] sm:h-[500px] lg:h-[580px] bg-[#070709]">
+              {showcaseMode === 'live' ? (
+                <ConstellationCanvas
+                  embedded
+                  parsedLines={parsedLines}
+                  currentTimeMs={liveTimeMs}
+                  durationMs={activeTrack.durationMs}
+                  isPlaying={isLivePlaying}
+                  trackTitle={activeTrack.title}
+                  trackArtist={activeTrack.artist}
+                  trackAlbum={activeTrack.album}
+                  coverUrl={activeTrack.coverUrl}
+                  isLoadingLyrics={false}
+                  errorLyrics={null}
+                  settings={liveSettings}
+                  onWordClick={(ms) => {
+                    setLiveTimeMs(ms);
+                    setIsLivePlaying(true);
+                  }}
+                />
+              ) : (
+                <div
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    setIsDragOver(true);
+                  }}
+                  onDragLeave={() => setIsDragOver(false)}
+                  onDrop={handleDrop}
+                  className={`relative w-full h-full flex items-center justify-center transition-colors ${
+                    isDragOver ? 'bg-[#d4ff3a]/10' : 'bg-[#070709]'
+                  }`}
+                >
+                  {!videoError ? (
+                    <>
                       <video
                         ref={videoRef}
                         src={videoSrc}
                         autoPlay
                         loop
-                        muted={isMuted}
+                        muted={isVideoMuted}
                         playsInline
-                        onLoadedData={() => setVideoLoaded(true)}
-                        onError={() => setVideoLoaded(false)}
-                        className="w-full h-full object-cover"
+                        onError={() => setVideoError(true)}
+                        onClick={toggleVideoPlay}
+                        className="w-full h-full object-contain cursor-pointer"
                       />
-
-                      {/* Prominent Floating Unmute Button */}
-                      {isMuted && (
-                        <button
-                          onClick={toggleMute}
-                          className="absolute top-6 right-6 z-30 backdrop-blur-xl bg-red-600 hover:bg-red-500 border border-white/20 text-white rounded-full px-4 py-2 text-xs font-bold flex items-center gap-2 shadow-[0_0_25px_rgba(239,68,68,0.8)] animate-pulse hover:scale-105 transition-all cursor-pointer"
-                        >
-                          <VolumeX className="w-4 h-4 text-white" />
-                          <span>Click to Unmute Music 🎵</span>
-                        </button>
-                      )}
-
-                      {/* Bottom Controls Overlay */}
-                      <div className="absolute bottom-5 right-5 z-20 flex items-center gap-2 opacity-95 group-hover:opacity-100 transition-opacity">
-                        <button
-                          onClick={toggleMute}
-                          className="backdrop-blur-md bg-black/80 hover:bg-black border border-white/20 rounded-full px-3.5 py-1.5 flex items-center gap-1.5 text-xs text-white transition-all shadow-xl hover:scale-105 cursor-pointer"
-                          title={isMuted ? 'Unmute Audio' : 'Mute Audio'}
-                        >
-                          {isMuted ? (
-                            <>
-                              <VolumeX className="w-3.5 h-3.5 text-red-400" />
-                              <span className="font-semibold text-red-300">Unmute Audio</span>
-                            </>
-                          ) : (
-                            <>
-                              <Volume2 className="w-3.5 h-3.5 text-emerald-400" />
-                              <span className="font-semibold text-emerald-300">Mute Audio</span>
-                            </>
-                          )}
-                        </button>
-
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            toggleVideoPlayback();
-                          }}
-                          className="backdrop-blur-md bg-black/80 hover:bg-black border border-white/20 rounded-full px-3 py-1.5 flex items-center gap-1.5 text-xs text-white transition-all shadow-xl hover:scale-105 cursor-pointer"
-                        >
-                          {isPlayingVideo ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5 fill-white" />}
-                          <span>{isPlayingVideo ? 'Pause' : 'Play'}</span>
-                        </button>
+                      <div className="absolute bottom-4 left-4 right-4 flex items-center justify-between gap-2 pointer-events-none">
+                        <div className="flex items-center gap-2 pointer-events-auto">
+                          <button
+                            onClick={toggleVideoPlay}
+                            className="min-h-10 min-w-10 bg-[#0b0c10]/90 border border-white/15 hover:border-white/40 text-white rounded-sm flex items-center justify-center cursor-pointer"
+                            title={isVideoPlaying ? 'Pause video' : 'Play video'}
+                          >
+                            {isVideoPlaying ? (
+                              <Pause className="w-4 h-4" />
+                            ) : (
+                              <Play className="w-4 h-4 ml-0.5" />
+                            )}
+                          </button>
+                          <button
+                            onClick={toggleVideoMute}
+                            className="min-h-10 px-3 bg-[#0b0c10]/90 border border-white/15 hover:border-[#d4ff3a] text-xs font-mono text-white rounded-sm inline-flex items-center gap-2 cursor-pointer"
+                          >
+                            {isVideoMuted ? (
+                              <>
+                                <VolumeX className="w-4 h-4 text-[#d4ff3a]" />
+                                Unmute
+                              </>
+                            ) : (
+                              <>
+                                <Volume2 className="w-4 h-4 text-[#d4ff3a]" />
+                                Sound On
+                              </>
+                            )}
+                          </button>
+                        </div>
                       </div>
-                    </div>
+                    </>
                   ) : (
-                    // Video Dropzone & Upload Guide
-                    <div className="flex flex-col items-center justify-center p-8 text-center max-w-md">
-                      <div className="w-14 h-14 rounded-2xl bg-white/[0.04] border border-white/10 flex items-center justify-center text-red-400 mb-4 shadow-[0_0_20px_rgba(239,68,68,0.25)]">
-                        <Upload className="w-6 h-6" />
-                      </div>
-                      <h3 className="text-lg font-bold text-white mb-2">Display Your Screen Recording</h3>
-                      <p className="text-xs text-white/50 leading-relaxed mb-6">
-                        Record Spotify playing Constellation (<code className="text-white/80">Cmd + Shift + 5</code>), then drop your video file here or save it to <code className="text-red-400">public/demo.mp4</code>.
+                    <div className="max-w-md mx-auto px-6 text-center space-y-5">
+                      <p className="font-mono text-[11px] uppercase tracking-[0.18em] text-[#9b9a96]">
+                        Screen Recording Preview
                       </p>
-                      <div className="flex items-center gap-3">
+                      <h3 className="font-display font-bold text-xl sm:text-2xl text-[#f5f3ee]">
+                        Drop a Spotify clip to preview it in frame.
+                      </h3>
+                      <p className="text-sm text-[#9b9a96] leading-relaxed">
+                        Add <code className="font-mono text-[#d4ff3a]">public/demo.mp4</code> to
+                        bundle a permanent demo reel, or drop a local MP4 / WebM capture here.
+                      </p>
+                      <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
                         <button
                           onClick={() => fileInputRef.current?.click()}
-                          className="px-4 py-2 rounded-full bg-white text-black font-semibold text-xs hover:bg-white/90 transition-all flex items-center gap-2"
+                          className="min-h-11 px-4 bg-[#d4ff3a] text-[#070709] text-xs font-bold uppercase tracking-wider rounded-sm inline-flex items-center gap-2 cursor-pointer"
                         >
-                          <Video className="w-3.5 h-3.5" />
-                          <span>Select Video File</span>
+                          <Upload className="w-4 h-4" />
+                          Choose Video File
                         </button>
                         <button
-                          onClick={() => setActiveScreenTab('live')}
-                          className="px-4 py-2 rounded-full bg-white/[0.06] hover:bg-white/[0.1] text-white font-medium text-xs border border-white/10 transition-all"
+                          onClick={() => setShowcaseMode('live')}
+                          className="min-h-11 px-4 border border-white/18 hover:border-white/40 text-[#f5f3ee] text-xs font-semibold uppercase tracking-wider rounded-sm cursor-pointer"
                         >
-                          View Interactive Canvas
+                          Back to Live Canvas
                         </button>
                       </div>
-                      <input
-                        ref={fileInputRef}
-                        type="file"
-                        accept="video/mp4,video/webm,video/quicktime"
-                        className="hidden"
-                        onChange={handleFileUpload}
-                      />
                     </div>
                   )}
-                </>
-              )}
-
-              {/* TAB B: Interactive Live Canvas Fallback */}
-              {activeScreenTab === 'live' && (
-                <div className="w-full h-full relative">
-                  <ConstellationCanvas
-                    parsedLines={sampleParsedLines}
-                    currentTimeMs={demoTimeMs}
-                    durationMs={210000}
-                    isPlaying={isLivePlaying}
-                    trackTitle={sampleTrack.title}
-                    trackArtist={sampleTrack.artist}
-                    coverUrl={sampleTrack.coverUrl}
-                    trackAlbum={sampleTrack.album}
-                    isLoadingLyrics={false}
-                    errorLyrics={null}
-                    settings={{
-                      ...DEFAULT_SETTINGS,
-                      primaryColor: '#ef4444',
-                      glowColor: '#ff3355'
-                    }}
-                    onWordClick={(ms) => setDemoTimeMs(ms)}
-                    onTogglePlay={() => setIsLivePlaying(!isLivePlaying)}
-                  />
-                  <div className="absolute top-4 right-4 z-20 backdrop-blur-md bg-black/50 border border-white/10 rounded-full px-3 py-1 text-[11px] font-semibold text-red-400 flex items-center gap-1.5">
-                    <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse" />
-                    <span>Interactive Canvas (Click words to seek)</span>
-                  </div>
                 </div>
               )}
+
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="video/*"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) handleVideoFile(file);
+                }}
+                className="hidden"
+              />
             </div>
 
-            {/* Laptop Base Lip / Notch Groove */}
-            <div className="h-2 w-32 bg-[#1b1e26] rounded-b-lg mx-auto border-x border-b border-white/10 mt-1" />
-          </div>
-        </div>
-
-        {/* Bento Grid Feature Highlights (trylumn.xyz style) */}
-        <div id="features" className="w-full max-w-5xl text-left mb-28">
-          <div className="text-center mb-16">
-            <p className="text-xs font-bold uppercase tracking-widest text-red-500 mb-2">Designed for Immersion</p>
-            <h2 className="text-3xl sm:text-5xl font-extrabold text-white tracking-tight">
-              Every detail tuned for music.
-            </h2>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-            {/* Feature 1: Celestial Paths */}
-            <div className="md:col-span-2 rounded-[24px] p-8 bg-gradient-to-b from-[#13151d] to-[#0c0d12] border border-white/[0.08] relative overflow-hidden group hover:border-red-500/30 transition-all">
-              <div className="w-10 h-10 rounded-xl bg-red-500/10 border border-red-500/30 flex items-center justify-center text-red-400 mb-6">
-                <Compass className="w-5 h-5" />
-              </div>
-              <h3 className="text-xl font-bold text-white mb-2">Orbital Starlight & Popped Phrase Anchors</h3>
-              <p className="text-sm text-white/55 leading-relaxed max-w-md">
-                Words are laid out as living constellations. Active words guide the camera smoothly, and each completed stream expands with an elastic spring pop and glowing halo to anchor the structure.
-              </p>
-              <div className="mt-8 pt-6 border-t border-white/[0.06] flex items-center gap-3 text-xs font-semibold text-white/70">
-                <span className="px-3 py-1 rounded-full bg-white/[0.04] border border-white/[0.08]">✛ Reticle Marker</span>
-                <span className="px-3 py-1 rounded-full bg-white/[0.04] border border-white/[0.08]">◎ Stellar Beacon</span>
-                <span className="px-3 py-1 rounded-full bg-white/[0.04] border border-white/[0.08]">○ Orbit Halo</span>
-              </div>
-            </div>
-
-            {/* Feature 2: Kinetic Poster Mode */}
-            <div className="rounded-[24px] p-8 bg-gradient-to-b from-[#13151d] to-[#0c0d12] border border-white/[0.08] relative overflow-hidden group hover:border-purple-500/30 transition-all">
-              <div className="w-10 h-10 rounded-xl bg-purple-500/10 border border-purple-500/30 flex items-center justify-center text-purple-400 mb-6">
-                <Type className="w-5 h-5" />
-              </div>
-              <h3 className="text-xl font-bold text-white mb-2">Kinetic Typography</h3>
-              <p className="text-sm text-white/55 leading-relaxed">
-                Transform lyrics into editorial typographic posters featuring 3D perspective warp, Y2K chrome, and retro CRT scanlines.
-              </p>
-            </div>
-
-            {/* Feature 3: Universal Sync Engine */}
-            <div className="rounded-[24px] p-8 bg-gradient-to-b from-[#13151d] to-[#0c0d12] border border-white/[0.08] relative overflow-hidden group hover:border-blue-500/30 transition-all">
-              <div className="w-10 h-10 rounded-xl bg-blue-500/10 border border-blue-500/30 flex items-center justify-center text-blue-400 mb-6">
-                <Globe2 className="w-5 h-5" />
-              </div>
-              <h3 className="text-xl font-bold text-white mb-2">Universal Lyrics Sync</h3>
-              <p className="text-sm text-white/55 leading-relaxed">
-                Spotify Native + Netease + LRCLIB + Kugou fallback. Preserves all Devanagari/Hindi matras, CJK, and Arabic scripts without rate-limiting errors.
-              </p>
-            </div>
-
-            {/* Feature 4: 2-Column Spicy Lyrics Studio */}
-            <div className="md:col-span-2 rounded-[24px] p-8 bg-gradient-to-b from-[#13151d] to-[#0c0d12] border border-white/[0.08] relative overflow-hidden group hover:border-emerald-500/30 transition-all">
-              <div className="w-10 h-10 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-400 mb-6">
-                <Sliders className="w-5 h-5" />
-              </div>
-              <h3 className="text-xl font-bold text-white mb-2">Spicy Lyrics-Style 2-Column Studio</h3>
-              <p className="text-sm text-white/55 leading-relaxed max-w-md">
-                Refined settings panel with instant search, iOS switches, and an Eye preview button (<Eye className="w-3.5 h-3.5 inline text-white" />) that temporarily hides the modal to preview playing lyrics in real time.
-              </p>
-            </div>
-          </div>
-        </div>
-
-        {/* 5-Step Installation Guide (Matching trylumn.xyz) */}
-        <div id="install" className="w-full max-w-4xl text-left mb-28">
-          <div className="text-center mb-12">
-            <p className="text-xs font-bold uppercase tracking-widest text-red-500 mb-2">Five Minutes</p>
-            <h2 className="text-3xl sm:text-5xl font-extrabold text-white tracking-tight">
-              Install in five steps
-            </h2>
-            <p className="text-sm text-white/50 mt-3">No account or complicated build steps required.</p>
-          </div>
-
-          {/* OS Switcher Tabs */}
-          <div className="flex justify-center mb-8">
-            <div className="p-1 rounded-full bg-white/[0.05] border border-white/[0.08] flex gap-1">
-              <button
-                onClick={() => setActiveOs('mac')}
-                className={`px-5 py-1.5 rounded-full text-xs font-bold transition-all ${
-                  activeOs === 'mac' ? 'bg-white text-black' : 'text-white/60 hover:text-white'
-                }`}
-              >
-                macOS / Linux
-              </button>
-              <button
-                onClick={() => setActiveOs('win')}
-                className={`px-5 py-1.5 rounded-full text-xs font-bold transition-all ${
-                  activeOs === 'win' ? 'bg-white text-black' : 'text-white/60 hover:text-white'
-                }`}
-              >
-                Windows (PowerShell)
-              </button>
-            </div>
-          </div>
-
-          {/* Steps List Container */}
-          <div className="space-y-4">
-            {currentSteps.map((step, idx) => (
-              <div
-                key={idx}
-                className="rounded-2xl p-6 bg-[#0f1118]/80 border border-white/[0.07] hover:border-white/[0.14] transition-all flex flex-col md:flex-row md:items-center justify-between gap-4"
-              >
-                <div className="flex items-start gap-4">
-                  <div className="w-7 h-7 rounded-full bg-red-500/15 text-red-400 font-bold text-xs flex items-center justify-center shrink-0 mt-0.5">
-                    {idx + 1}
-                  </div>
-                  <div>
-                    <h4 className="text-base font-bold text-white mb-1">{step.title}</h4>
-                    <p className="text-xs text-white/50">{step.desc}</p>
-                  </div>
-                </div>
-
-                {step.cmd && (
-                  <div className="flex items-center gap-2 bg-black/60 border border-white/10 rounded-xl px-3.5 py-2 w-full md:w-auto overflow-x-auto justify-between">
-                    <code className="text-xs text-red-300 font-mono whitespace-nowrap">{step.cmd}</code>
+            {/* Stage Bottom Telemetry & Scrubber Bar (Live Mode) */}
+            {showcaseMode === 'live' && (
+              <div className="border-t border-white/10 px-3 sm:px-5 py-3 bg-[#0c0d12] flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-5">
+                <div className="flex items-center justify-between sm:justify-start gap-3 shrink-0">
+                  <div className="flex items-center gap-2">
                     <button
-                      onClick={() => copyToClipboard(step.cmd, idx)}
-                      className="ml-3 p-1.5 rounded-lg bg-white/[0.08] hover:bg-white/[0.16] text-white/80 hover:text-white transition-all shrink-0"
-                      title="Copy command"
+                      onClick={() => setIsLivePlaying((p) => !p)}
+                      className="w-10 h-10 bg-[#d4ff3a] hover:bg-[#e1ff73] text-[#070709] rounded-sm flex items-center justify-center transition-colors cursor-pointer shrink-0"
+                      title={isLivePlaying ? 'Pause constellation' : 'Play constellation'}
                     >
-                      {copiedStep === idx ? <Check className="w-3.5 h-3.5 text-red-400" /> : <Copy className="w-3.5 h-3.5" />}
+                      {isLivePlaying ? (
+                        <Pause className="w-4 h-4 fill-current" />
+                      ) : (
+                        <Play className="w-4 h-4 fill-current ml-0.5" />
+                      )}
+                    </button>
+                    <button
+                      onClick={() => {
+                        setLiveTimeMs(0);
+                        setIsLivePlaying(true);
+                      }}
+                      className="w-10 h-10 border border-white/12 hover:border-white/30 text-[#9b9a96] hover:text-[#f5f3ee] rounded-sm flex items-center justify-center transition-colors cursor-pointer shrink-0"
+                      title="Restart track"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
                     </button>
                   </div>
-                )}
-              </div>
-            ))}
-          </div>
-        </div>
 
-        {/* FAQs Section (Matching trylumn.xyz "Good questions") */}
-        <div id="faq" className="w-full max-w-3xl text-left mb-28">
-          <div className="text-center mb-12">
-            <p className="text-xs font-bold uppercase tracking-widest text-red-500 mb-2">FAQs</p>
-            <h2 className="text-3xl sm:text-5xl font-extrabold text-white tracking-tight">
-              Good questions
-            </h2>
-          </div>
-
-          <div className="space-y-3">
-            {faqs.map((faq, idx) => {
-              const isOpen = activeFaq === idx;
-              return (
-                <div
-                  key={idx}
-                  className="rounded-2xl border border-white/[0.08] bg-[#0e1017]/70 overflow-hidden transition-all"
-                >
-                  <button
-                    onClick={() => setActiveFaq(isOpen ? null : idx)}
-                    className="w-full p-5 text-left flex items-center justify-between text-sm font-bold text-white hover:text-red-400 transition-colors"
-                  >
-                    <span>{faq.q}</span>
-                    <ChevronDown className={`w-4 h-4 text-white/40 transition-transform ${isOpen ? 'rotate-180' : ''}`} />
-                  </button>
-                  {isOpen && (
-                    <div className="px-5 pb-5 pt-1 text-xs text-white/55 leading-relaxed border-t border-white/[0.04]">
-                      {faq.a}
+                  <div className="min-w-0">
+                    <div className="text-xs sm:text-sm font-bold text-[#f5f3ee] truncate max-w-[180px] sm:max-w-[200px]">
+                      {activeTrack.title}
                     </div>
-                  )}
+                    <div className="text-[11px] text-[#9b9a96] truncate max-w-[180px] sm:max-w-[200px]">
+                      {activeTrack.artist}
+                    </div>
+                  </div>
                 </div>
-              );
-            })}
-          </div>
-        </div>
 
-        {/* Final CTA Panel */}
-        <div className="w-full max-w-4xl rounded-[32px] p-10 sm:p-14 bg-gradient-to-b from-[#14161f] to-[#090a0e] border border-white/[0.12] text-center shadow-[0_20px_80px_rgba(0,0,0,0.8)] relative overflow-hidden mb-24">
-          <div className="absolute -top-24 left-1/2 -translate-x-1/2 w-96 h-96 bg-red-600/20 blur-3xl rounded-full pointer-events-none" />
-          <h2 className="text-3xl sm:text-5xl font-extrabold text-white tracking-tight mb-4 relative z-10">
-            Ready to feel your music in the cosmos?
-          </h2>
-          <p className="text-sm text-white/55 max-w-md mx-auto mb-8 relative z-10">
-            Install Constellation in Spotify today and experience your favorite songs in real-time starlight.
-          </p>
-          <div className="flex flex-wrap items-center justify-center gap-4 relative z-10">
-            <a
-              href="#install"
-              className="px-7 py-3.5 rounded-full text-sm font-bold text-white bg-red-600 hover:bg-red-500 shadow-[0_0_30px_rgba(239,68,68,0.5)] transition-all flex items-center gap-2"
-            >
-              <Zap className="w-4 h-4 fill-white" />
-              <span>Get Constellation for Free</span>
-            </a>
-            <a
-              href="https://github.com/Deepesh2606/Constellation-lyrics"
-              target="_blank"
-              rel="noreferrer"
-              className="px-7 py-3.5 rounded-full text-sm font-semibold text-white bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] transition-all"
-            >
-              View GitHub Repo
-            </a>
-          </div>
-        </div>
+                {/* Clickable Scrubber */}
+                <div className="flex-1 flex items-center gap-3">
+                  <span className="font-mono text-[11px] tabular-nums text-[#9b9a96] w-9 text-right shrink-0">
+                    {formatTimecode(liveTimeMs)}
+                  </span>
+                  <div
+                    ref={scrubberRef}
+                    onClick={handleScrub}
+                    className="relative flex-1 h-7 flex items-center cursor-pointer group"
+                    role="slider"
+                    aria-label="Seek lyric timeline"
+                    aria-valuemin={0}
+                    aria-valuemax={loopDurationMs}
+                    aria-valuenow={Math.round(liveTimeMs)}
+                  >
+                    <div className="w-full h-[3px] bg-white/12 relative overflow-hidden">
+                      <div
+                        className="h-full transition-[width] duration-75"
+                        style={{
+                          width: `${progressPct}%`,
+                          backgroundColor: activeAccent.primary,
+                        }}
+                      />
+                    </div>
+                    <div
+                      className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-2.5 h-2.5 rounded-none border border-[#070709] transition-transform group-hover:scale-125"
+                      style={{
+                        left: `${progressPct}%`,
+                        backgroundColor: activeAccent.primary,
+                      }}
+                    />
+                  </div>
+                  <span className="font-mono text-[11px] tabular-nums text-[#9b9a96] w-9 shrink-0">
+                    {formatTimecode(loopDurationMs)}
+                  </span>
+                </div>
 
-        {/* Giant Outro Stylized Wordmark (Matching trylumn.xyz "Lumn" watermark) */}
-        <div className="w-full text-center overflow-hidden select-none pointer-events-none opacity-20 hover:opacity-30 transition-opacity">
-          <span className="text-[14vw] font-black tracking-tighter text-transparent bg-clip-text bg-gradient-to-b from-white/40 to-transparent leading-none">
-            CONSTELLATION
-          </span>
-        </div>
+                <button
+                  onClick={onOpenSimulator}
+                  className="hidden md:inline-flex items-center gap-1.5 text-xs font-mono uppercase tracking-wider text-[#d4ff3a] hover:underline shrink-0 cursor-pointer"
+                >
+                  Full Audio &amp; Search
+                  <ArrowUpRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+          </div>
+        </section>
+
+        {/* SECTION 2: ENGINE ARCHITECTURE (ASYMMETRIC EDITORIAL HAIRLINE GRID) */}
+        <section id="architecture" className="border-t border-white/10">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-18 sm:py-24">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-end mb-12 sm:mb-14">
+              <div className="lg:col-span-7">
+                <p className="font-mono text-[11px] uppercase tracking-[0.18em] text-[#d4ff3a] mb-3">
+                  01 / Engine Architecture
+                </p>
+                <h2
+                  className="font-display font-extrabold tracking-[-0.03em] leading-[1.02] text-[#f5f3ee]"
+                  style={{ fontSize: 'clamp(1.85rem, 3.8vw, 3.1rem)' }}
+                >
+                  Built for rhythm, not static lyric walls.
+                </h2>
+              </div>
+              <p className="lg:col-span-5 text-sm sm:text-[15px] text-[#9b9a96] leading-relaxed">
+                Constellation turns raw LRC timestamps into deterministic celestial geometry. Every
+                animation frame reads Spotify&apos;s playback clock and lerps the viewport cleanly
+                from word to word.
+              </p>
+            </div>
+
+            {/* Asymmetric 12-Col Architectural Grid */}
+            <div className="border border-white/10">
+              {/* Row 1: 7-col Vector Diagram + 5-col Interactive Chroma Inspector */}
+              <div className="grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-white/10">
+                {/* Wide Feature: Linear Vector Sync */}
+                <div className="lg:col-span-7 p-6 sm:p-8 lg:p-10 flex flex-col justify-between gap-8 bg-[#0a0b0f]">
+                  <div>
+                    <div className="flex items-center justify-between font-mono text-[11px] uppercase tracking-[0.14em] text-[#84837e] mb-4">
+                      <span>01 · Linear Interpolation</span>
+                      <span>requestAnimationFrame</span>
+                    </div>
+                    <h3 className="font-display font-bold text-xl sm:text-2xl text-[#f5f3ee] mb-3">
+                      Sub-frame word beacons &amp; camera tracking
+                    </h3>
+                    <p className="text-sm text-[#9b9a96] leading-relaxed max-w-xl">
+                      Each LRC line is split into timed word nodes spaced along a collision-free
+                      spiral. A live beacon travels smoothly along the connecting vector between the
+                      current and next word, pausing automatically when Spotify pauses.
+                    </p>
+                  </div>
+
+                  {/* Bespoke Schematic Vector Diagram */}
+                  <div className="border border-white/[0.08] bg-[#070709] p-4 sm:p-5">
+                    <svg
+                      viewBox="0 0 560 150"
+                      className="w-full h-auto block"
+                      role="img"
+                      aria-label="Schematic diagram of constellation word nodes and linear interpolation path"
+                    >
+                      {/* Coordinate crosshairs */}
+                      <line x1="0" y1="75" x2="560" y2="75" stroke="rgba(255,255,255,0.06)" strokeDasharray="3 5" />
+                      <line x1="185" y1="0" x2="185" y2="150" stroke="rgba(255,255,255,0.06)" strokeDasharray="3 5" />
+                      <line x1="365" y1="0" x2="365" y2="150" stroke="rgba(255,255,255,0.06)" strokeDasharray="3 5" />
+
+                      {/* Completed vector segment */}
+                      <line x1="56" y1="106" x2="185" y2="54" stroke="#d4ff3a" strokeWidth="1.5" strokeOpacity="0.65" />
+                      {/* Active interpolated progress vector */}
+                      <line x1="185" y1="54" x2="310" y2="83" stroke="#d4ff3a" strokeWidth="2.2" />
+                      {/* Upcoming dimmed segments */}
+                      <line x1="310" y1="83" x2="365" y2="96" stroke="rgba(255,255,255,0.2)" strokeWidth="1.2" strokeDasharray="4 4" />
+                      <line x1="365" y1="96" x2="496" y2="42" stroke="rgba(255,255,255,0.16)" strokeWidth="1.2" strokeDasharray="4 4" />
+
+                      {/* Node 1 (Past) */}
+                      <circle cx="56" cy="106" r="4" fill="#d4ff3a" fillOpacity="0.7" />
+                      <text x="56" y="130" textAnchor="middle" fill="#9b9a96" fontSize="11" fontFamily="JetBrains Mono, monospace">
+                        00:50.8 · LOOK
+                      </text>
+
+                      {/* Node 2 (Active Start) */}
+                      <circle cx="185" cy="54" r="5" fill="#d4ff3a" />
+                      <text x="185" y="34" textAnchor="middle" fill="#f5f3ee" fontSize="11" fontFamily="JetBrains Mono, monospace" fontWeight="700">
+                        00:51.4 · WHAT
+                      </text>
+
+                      {/* Moving Beacon */}
+                      <circle cx="310" cy="83" r="11" fill="#d4ff3a" fillOpacity="0.16" stroke="#d4ff3a" strokeWidth="1.2" />
+                      <circle cx="310" cy="83" r="4" fill="#d4ff3a" />
+                      <text x="310" y="64" textAnchor="middle" fill="#d4ff3a" fontSize="10" fontFamily="JetBrains Mono, monospace">
+                        t = 0.68
+                      </text>
+
+                      {/* Node 3 (Upcoming) */}
+                      <circle cx="365" cy="96" r="3.5" fill="rgba(255,255,255,0.35)" />
+                      <text x="365" y="122" textAnchor="middle" fill="#6f6e6a" fontSize="11" fontFamily="JetBrains Mono, monospace">
+                        00:52.1 · YOU
+                      </text>
+
+                      {/* Node 4 (Upcoming) */}
+                      <circle cx="496" cy="42" r="3.5" fill="rgba(255,255,255,0.28)" />
+                      <text x="496" y="26" textAnchor="middle" fill="#6f6e6a" fontSize="11" fontFamily="JetBrains Mono, monospace">
+                        00:52.9 · DONE
+                      </text>
+                    </svg>
+                  </div>
+                </div>
+
+                {/* Narrow Feature: Interactive Chroma Palette Switcher */}
+                <div className="lg:col-span-5 p-6 sm:p-8 lg:p-10 flex flex-col justify-between gap-6 bg-[#0a0b0f]">
+                  <div>
+                    <div className="flex items-center justify-between font-mono text-[11px] uppercase tracking-[0.14em] text-[#84837e] mb-4">
+                      <span>02 · Live Chroma</span>
+                      <span>Interactive</span>
+                    </div>
+                    <h3 className="font-display font-bold text-xl sm:text-2xl text-[#f5f3ee] mb-3">
+                      Test live starlight palettes
+                    </h3>
+                    <p className="text-sm text-[#9b9a96] leading-relaxed">
+                      In Spotify, Constellation samples artwork hues across 8 color sectors. Pick a
+                      swatch below to immediately tint the live observatory stage above.
+                    </p>
+                  </div>
+
+                  <div className="space-y-2.5">
+                    {ACCENT_PRESETS.map((preset, idx) => {
+                      const isActive = idx === selectedAccentIdx;
+                      return (
+                        <button
+                          key={preset.name}
+                          onClick={() => setSelectedAccentIdx(idx)}
+                          className={`w-full min-h-11 px-3.5 py-2 border flex items-center justify-between text-left transition-colors cursor-pointer ${
+                            isActive
+                              ? 'border-white/35 bg-white/[0.05]'
+                              : 'border-white/[0.08] hover:border-white/20 bg-[#070709]'
+                          }`}
+                        >
+                          <div className="flex items-center gap-3">
+                            <span
+                              className="w-4 h-4 shrink-0 border border-white/20"
+                              style={{ backgroundColor: preset.primary }}
+                            />
+                            <span className="text-xs font-semibold text-[#f5f3ee]">
+                              {preset.name}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-3 font-mono text-[11px]">
+                            <span className="text-[#84837e] uppercase">{preset.primary}</span>
+                            {isActive && (
+                              <span style={{ color: preset.primary }} className="font-bold">
+                                ACTIVE
+                              </span>
+                            )}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+
+              {/* Row 2: 3-Column Technical Specification Strip */}
+              <div className="grid grid-cols-1 md:grid-cols-3 border-t border-white/10 divide-y md:divide-y-0 md:divide-x divide-white/10">
+                <div className="p-6 sm:p-8 bg-[#08090c]">
+                  <p className="font-mono text-[11px] text-[#d4ff3a] mb-3">03 · LRCLIB PIPELINE</p>
+                  <h3 className="font-display font-bold text-lg text-[#f5f3ee] mb-2">
+                    Dual-stage lookup &amp; URI cache
+                  </h3>
+                  <p className="text-sm text-[#9b9a96] leading-relaxed">
+                    Queries <code className="font-mono text-xs text-[#d4d3ce]">/api/get</code> by
+                    track duration and album first, falls back to fuzzy search, and caches synced
+                    LRC lines in memory per Spotify URI.
+                  </p>
+                </div>
+
+                <div className="p-6 sm:p-8 bg-[#08090c]">
+                  <p className="font-mono text-[11px] text-[#d4ff3a] mb-3">04 · SCOPED STYLES</p>
+                  <h3 className="font-display font-bold text-lg text-[#f5f3ee] mb-2">
+                    Zero Spotify UI bleed
+                  </h3>
+                  <p className="text-sm text-[#9b9a96] leading-relaxed">
+                    Every CSS declaration is scoped strictly beneath the custom app root container,
+                    adapting cleanly to window resizes without disturbing Spotify&apos;s controls.
+                  </p>
+                </div>
+
+                <div className="p-6 sm:p-8 bg-[#08090c]">
+                  <p className="font-mono text-[11px] text-[#d4ff3a] mb-3">05 · WORKBENCH</p>
+                  <h3 className="font-display font-bold text-lg text-[#f5f3ee] mb-2">
+                    Deep visual customization
+                  </h3>
+                  <p className="text-sm text-[#9b9a96] leading-relaxed">
+                    Switch between 5 star geometries, 6 curated typefaces, ambient star densities,
+                    and a draggable, resizable floating Now Playing card.
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* SECTION 3: SPICETIFY CLI INSTALLATION */}
+        <section id="install" className="border-t border-white/10 bg-[#090a0e]">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-18 sm:py-24">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-start">
+              {/* Sticky Left Rail */}
+              <div className="lg:col-span-4 lg:sticky lg:top-24 space-y-6">
+                <div>
+                  <p className="font-mono text-[11px] uppercase tracking-[0.18em] text-[#d4ff3a] mb-3">
+                    02 / Desktop Installation
+                  </p>
+                  <h2
+                    className="font-display font-extrabold tracking-[-0.03em] leading-[1.03] text-[#f5f3ee] mb-4"
+                    style={{ fontSize: 'clamp(1.85rem, 3.6vw, 2.9rem)' }}
+                  >
+                    Run natively inside Spotify.
+                  </h2>
+                  <p className="text-sm text-[#9b9a96] leading-relaxed">
+                    Follow five terminal steps to add Constellation to your Spotify desktop sidebar.
+                    No build toolchain required.
+                  </p>
+                </div>
+
+                {/* OS Selector */}
+                <div className="inline-grid grid-cols-2 border border-white/14 bg-[#070709] p-1 w-full sm:w-auto">
+                  <button
+                    onClick={() => setOsTab('mac')}
+                    className={`min-h-10 px-4 text-xs font-mono uppercase tracking-wider transition-colors cursor-pointer ${
+                      osTab === 'mac'
+                        ? 'bg-[#d4ff3a] text-[#070709] font-bold'
+                        : 'text-[#9b9a96] hover:text-[#f5f3ee]'
+                    }`}
+                  >
+                    macOS / Linux
+                  </button>
+                  <button
+                    onClick={() => setOsTab('win')}
+                    className={`min-h-10 px-4 text-xs font-mono uppercase tracking-wider transition-colors cursor-pointer ${
+                      osTab === 'win'
+                        ? 'bg-[#d4ff3a] text-[#070709] font-bold'
+                        : 'text-[#9b9a96] hover:text-[#f5f3ee]'
+                    }`}
+                  >
+                    Windows
+                  </button>
+                </div>
+
+                <div className="pt-2 border-t border-white/10 text-xs font-mono text-[#84837e] space-y-1.5">
+                  <div>Target · CustomApps/constellation/</div>
+                  <div>Files · manifest.json + index.js</div>
+                </div>
+              </div>
+
+              {/* Right Stepper */}
+              <div className="lg:col-span-8 border border-white/10 divide-y divide-white/10 bg-[#070709]">
+                {installSteps.map((step) => (
+                  <div key={step.num} className="p-5 sm:p-7 space-y-3.5">
+                    <div className="flex items-baseline gap-3">
+                      <span className="font-mono text-xs font-bold text-[#d4ff3a] tabular-nums">
+                        {step.num}
+                      </span>
+                      <h3 className="font-display font-bold text-base sm:text-lg text-[#f5f3ee]">
+                        {step.title}
+                      </h3>
+                    </div>
+                    <p className="text-sm text-[#9b9a96] leading-relaxed sm:pl-7">{step.desc}</p>
+
+                    {step.cmd && (
+                      <div className="sm:pl-7">
+                        <div className="flex items-stretch border border-white/12 bg-[#0c0d12]">
+                          <pre className="flex-1 px-3.5 py-3 font-mono text-xs text-[#e5e4df] overflow-x-auto leading-relaxed">
+                            <code>{step.cmd}</code>
+                          </pre>
+                          <button
+                            onClick={() => copyCommand(step.cmd!, `${osTab}-${step.num}`)}
+                            className="px-3.5 border-l border-white/10 hover:bg-white/[0.06] text-xs font-mono uppercase tracking-wider text-[#9b9a96] hover:text-[#d4ff3a] inline-flex items-center gap-1.5 transition-colors shrink-0 cursor-pointer"
+                            title="Copy command"
+                          >
+                            {copiedId === `${osTab}-${step.num}` ? (
+                              <>
+                                <Check className="w-3.5 h-3.5 text-[#d4ff3a]" />
+                                <span className="text-[#d4ff3a] hidden sm:inline">Copied</span>
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="w-3.5 h-3.5" />
+                                <span className="hidden sm:inline">Copy</span>
+                              </>
+                            )}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* SECTION 4: TECHNICAL FAQ */}
+        <section id="faq" className="border-t border-white/10">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-18 sm:py-24">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-start">
+              <div className="lg:col-span-4">
+                <p className="font-mono text-[11px] uppercase tracking-[0.18em] text-[#d4ff3a] mb-3">
+                  03 / Questions
+                </p>
+                <h2
+                  className="font-display font-extrabold tracking-[-0.03em] leading-[1.05] text-[#f5f3ee]"
+                  style={{ fontSize: 'clamp(1.75rem, 3.2vw, 2.5rem)' }}
+                >
+                  Details &amp; compatibility.
+                </h2>
+              </div>
+
+              <div className="lg:col-span-8 border-t border-white/10 divide-y divide-white/10">
+                {faqs.map((item, idx) => {
+                  const isOpen = openFaq === idx;
+                  return (
+                    <div key={item.q}>
+                      <button
+                        onClick={() => setOpenFaq(isOpen ? null : idx)}
+                        className="w-full py-5 min-h-14 flex items-center justify-between gap-4 text-left group cursor-pointer"
+                        aria-expanded={isOpen}
+                      >
+                        <span className="font-display font-semibold text-base sm:text-lg text-[#f5f3ee] group-hover:text-[#d4ff3a] transition-colors">
+                          {item.q}
+                        </span>
+                        <Plus
+                          className={`w-4 h-4 shrink-0 text-[#9b9a96] transition-transform duration-200 ${
+                            isOpen ? 'rotate-45 text-[#d4ff3a]' : ''
+                          }`}
+                        />
+                      </button>
+                      {isOpen && (
+                        <p className="pb-6 pr-8 text-sm text-[#9b9a96] leading-relaxed">{item.a}</p>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* FINAL CTA STRIP */}
+        <section className="border-t border-white/10 bg-[#0b0c10]">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14 sm:py-18 flex flex-col md:flex-row md:items-center justify-between gap-6">
+            <div>
+              <h2 className="font-display font-extrabold text-2xl sm:text-3xl tracking-tight text-[#f5f3ee] mb-2">
+                Test any song on LRCLIB right in your browser.
+              </h2>
+              <p className="text-sm text-[#9b9a96]">
+                Launch the full simulator with audio previews, live lyrics search, and custom LRC
+                import.
+              </p>
+            </div>
+            <button
+              onClick={onOpenSimulator}
+              className="min-h-12 px-6 bg-[#d4ff3a] hover:bg-[#e1ff73] text-[#070709] text-xs font-bold uppercase tracking-[0.1em] rounded-sm inline-flex items-center justify-center gap-2 transition-colors shrink-0 cursor-pointer"
+            >
+              Launch Full Simulator
+              <ArrowUpRight className="w-4 h-4" />
+            </button>
+          </div>
+        </section>
       </main>
 
-      {/* Footer */}
-      <footer className="relative z-10 border-t border-white/[0.06] py-10 px-6 max-w-6xl mx-auto flex flex-col sm:flex-row items-center justify-between text-xs text-white/40 gap-4">
-        <p>© 2026 Constellation Synced Lyrics. Built for Spicetify & Spotify.</p>
-        <div className="flex items-center gap-6">
-          <a href="https://github.com/Deepesh2606/Constellation-lyrics" target="_blank" rel="noreferrer" className="hover:text-white transition-colors">
-            GitHub
-          </a>
-          <a href="#install" className="hover:text-white transition-colors">
-            Installation
-          </a>
-          <a href="#demo" className="hover:text-white transition-colors">
-            Demo
-          </a>
+      {/* QUIET ARCHITECTURAL FOOTER */}
+      <footer className="border-t border-white/10 bg-[#070709]">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-xs text-[#84837e]">
+          <div className="flex items-center gap-3">
+            <span className="font-display font-extrabold uppercase tracking-[0.16em] text-[#f5f3ee]">
+              Constellation
+            </span>
+            <span className="text-white/20">/</span>
+            <span className="font-mono">Spicetify Synced Lyrics</span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-5 font-mono text-[11px]">
+            <a href="#stage" className="hover:text-[#f5f3ee] transition-colors">
+              Live Stage
+            </a>
+            <a href="#architecture" className="hover:text-[#f5f3ee] transition-colors">
+              Architecture
+            </a>
+            <a href="#install" className="hover:text-[#f5f3ee] transition-colors">
+              Install
+            </a>
+            <button
+              onClick={onOpenSimulator}
+              className="text-[#d4ff3a] hover:underline cursor-pointer"
+            >
+              Simulator
+            </button>
+          </div>
         </div>
       </footer>
     </div>
   );
-}
+};
