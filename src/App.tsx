@@ -385,18 +385,15 @@ export default function App() {
           </button>
 
           <div className="flex items-center gap-2 min-w-0">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" className="shrink-0" aria-hidden="true">
-              <path
-                d="M4 17L10 9L16 14L20 6"
-                stroke={settings.primaryColor}
-                strokeWidth="1.6"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-              <circle cx="4" cy="17" r="2" fill="#f5f3ee" />
-              <circle cx="10" cy="9" r="2.2" fill={settings.primaryColor} />
-              <circle cx="16" cy="14" r="2" fill="#f5f3ee" />
-              <circle cx="20" cy="6" r="2.4" fill={settings.primaryColor} />
+            <svg width="22" height="22" viewBox="0 0 64 64" fill="none" className="shrink-0" aria-hidden="true">
+              <rect width="64" height="64" rx="14" fill="#070709" />
+              <rect x="1.5" y="1.5" width="61" height="61" rx="12.5" stroke={settings.primaryColor} strokeOpacity="0.4" strokeWidth="2" />
+              <path d="M14 46 L26 26 L40 36 L50 16" stroke={settings.primaryColor} strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" />
+              <circle cx="14" cy="46" r="4" fill="#f5f3ee" />
+              <circle cx="26" cy="26" r="4.5" fill={settings.primaryColor} />
+              <circle cx="40" cy="36" r="4" fill="#f5f3ee" />
+              <path d="M50 7 L52 14 L59 16 L52 18 L50 25 L48 18 L41 16 L48 14 Z" fill={settings.primaryColor} />
+              <circle cx="50" cy="16" r="2.2" fill="#070709" />
             </svg>
             <h1 className="font-display font-extrabold text-xs sm:text-sm tracking-[0.14em] uppercase text-[#f5f3ee] truncate">
               Constellation

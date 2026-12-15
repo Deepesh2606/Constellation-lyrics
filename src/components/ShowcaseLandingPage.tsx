@@ -51,7 +51,8 @@ export const ShowcaseLandingPage: React.FC<ShowcaseLandingPageProps> = ({ onOpen
   const [showcaseMode, setShowcaseMode] = useState<'live' | 'video'>('live');
   const [selectedTrackIdx, setSelectedTrackIdx] = useState(0);
   const [isLivePlaying, setIsLivePlaying] = useState(true);
-  const [liveTimeMs, setLiveTimeMs] = useState(14500);
+  const [isLiveMuted, setIsLiveMuted] = useState(true);
+  const [liveTimeMs, setLiveTimeMs] = useState(0);
   const [selectedAccentIdx, setSelectedAccentIdx] = useState(0);
   const [beaconStyle, setBeaconStyle] = useState<BeaconStyle>('reticle');
 
@@ -69,11 +70,17 @@ export const ShowcaseLandingPage: React.FC<ShowcaseLandingPageProps> = ({ onOpen
   const [openFaq, setOpenFaq] = useState<number | null>(0);
 
   const videoRef = useRef<HTMLVideoElement>(null);
+  const liveAudioRef = useRef<HTMLAudioElement>(null);
+  const liveTimeRef = useRef<number>(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const scrubberRef = useRef<HTMLDivElement>(null);
 
   const activeTrack = PRESET_TRACKS[selectedTrackIdx] || PRESET_TRACKS[0];
   const activeAccent = ACCENT_PRESETS[selectedAccentIdx] || ACCENT_PRESETS[0];
+  const loopDurationMs = Math.min(activeTrack.durationMs || 30000, 95000);
+
+  // Keep liveTimeRef mirrored for instant audio sync on user interaction
+  liveTimeRef.current = liveTimeMs;
 
   // Memoize parsed lines so ConstellationCanvas never resets layout between frames
   const parsedLines = useMemo(() => {
@@ -94,39 +101,117 @@ export const ShowcaseLandingPage: React.FC<ShowcaseLandingPageProps> = ({ onOpen
     [activeAccent.primary, activeAccent.glow, beaconStyle]
   );
 
-  // Smooth 60fps rAF clock for Interactive Live Canvas (replaces choppy 250ms setInterval)
+  // Keep HTMLAudioElement play/pause/mute state locked to Live Canvas controls
+  useEffect(() => {
+    const audio = liveAudioRef.current;
+    if (!audio) return;
+
+    audio.volume = 0.85;
+    audio.muted = isLiveMuted;
+
+    if (showcaseMode === 'live' && isLivePlaying && !isLiveMuted && activeTrack.audioUrl) {
+      const targetSec = liveTimeRef.current / 1000;
+      if (Math.abs(audio.currentTime - targetSec) > 0.2) {
+        try {
+          audio.currentTime = targetSec;
+        } catch {
+          // ignore if metadata not loaded yet
+        }
+      }
+      audio.play().catch(() => {
+        // Browser blocked unmuted playback before user gesture
+      });
+    } else {
+      audio.pause();
+    }
+  }, [showcaseMode, isLivePlaying, isLiveMuted, activeTrack.audioUrl]);
+
+  // Smooth 60fps clock locked directly to audio.currentTime when sound is active
   useEffect(() => {
     if (showcaseMode !== 'live' || !isLivePlaying) return;
     let rafId: number;
     let lastTimestamp = performance.now();
-    const loopEnd = Math.min(activeTrack.durationMs || 95000, 95000);
 
     const tick = (now: number) => {
       const dt = Math.min(100, now - lastTimestamp);
       lastTimestamp = now;
-      setLiveTimeMs((prev) => {
-        const next = prev + dt;
-        return next >= loopEnd ? 0 : next;
-      });
+
+      const audio = liveAudioRef.current;
+      if (audio && !isLiveMuted && !audio.paused && audio.readyState >= 2) {
+        const audioMs = audio.currentTime * 1000;
+        liveTimeRef.current = audioMs;
+        setLiveTimeMs(audioMs);
+      } else {
+        setLiveTimeMs((prev) => {
+          const next = prev + dt;
+          const wrapped = next >= loopDurationMs ? 0 : next;
+          liveTimeRef.current = wrapped;
+          return wrapped;
+        });
+      }
+
       rafId = requestAnimationFrame(tick);
     };
 
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [showcaseMode, isLivePlaying, activeTrack.durationMs]);
+  }, [showcaseMode, isLivePlaying, isLiveMuted, loopDurationMs]);
+
+  const seekLiveCanvas = (ms: number) => {
+    const clamped = Math.max(0, Math.min(loopDurationMs, ms));
+    liveTimeRef.current = clamped;
+    setLiveTimeMs(clamped);
+    if (liveAudioRef.current) {
+      try {
+        liveAudioRef.current.currentTime = clamped / 1000;
+      } catch {
+        // ignore
+      }
+    }
+  };
 
   const handleSelectTrack = (idx: number) => {
     setSelectedTrackIdx(idx);
-    setLiveTimeMs(14000);
+    liveTimeRef.current = 0;
+    setLiveTimeMs(0);
     setIsLivePlaying(true);
+    if (liveAudioRef.current) {
+      try {
+        liveAudioRef.current.currentTime = 0;
+      } catch {
+        // ignore
+      }
+    }
+  };
+
+  const handleToggleLiveSound = () => {
+    const audio = liveAudioRef.current;
+    const nextMuted = !isLiveMuted;
+    setIsLiveMuted(nextMuted);
+
+    if (!nextMuted && audio) {
+      audio.muted = false;
+      audio.volume = 0.85;
+      const maxAudioSec = audio.duration && isFinite(audio.duration) ? audio.duration : loopDurationMs / 1000;
+      const targetSec = (liveTimeRef.current / 1000) % maxAudioSec;
+      try {
+        audio.currentTime = targetSec;
+      } catch {
+        // ignore
+      }
+      setIsLivePlaying(true);
+      audio.play().catch(() => {});
+    } else if (audio) {
+      audio.muted = true;
+      audio.pause();
+    }
   };
 
   const handleScrub = (e: React.MouseEvent<HTMLDivElement>) => {
     if (!scrubberRef.current) return;
     const rect = scrubberRef.current.getBoundingClientRect();
     const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-    const maxMs = Math.min(activeTrack.durationMs || 95000, 95000);
-    setLiveTimeMs(ratio * maxMs);
+    seekLiveCanvas(ratio * loopDurationMs);
   };
 
   const copyCommand = (text: string, id: string) => {
@@ -266,11 +351,22 @@ export const ShowcaseLandingPage: React.FC<ShowcaseLandingPageProps> = ({ onOpen
     },
   ];
 
-  const loopDurationMs = Math.min(activeTrack.durationMs || 95000, 95000);
   const progressPct = Math.min(100, Math.max(0, (liveTimeMs / loopDurationMs) * 100));
+
+  const handleOpenFullSimulator = () => {
+    liveAudioRef.current?.pause();
+    onOpenSimulator();
+  };
 
   return (
     <div className="min-h-screen bg-[#070709] text-[#f5f3ee] selection:bg-[#d4ff3a] selection:text-[#070709] overflow-x-clip">
+      {/* Synced Live Canvas Audio Engine */}
+      <audio
+        ref={liveAudioRef}
+        src={activeTrack.audioUrl || undefined}
+        loop
+        preload="auto"
+      />
       {/* Subtle Architectural Coordinate Grid Backdrop */}
       <div
         className="fixed inset-0 pointer-events-none opacity-[0.035] z-0"
@@ -289,18 +385,15 @@ export const ShowcaseLandingPage: React.FC<ShowcaseLandingPageProps> = ({ onOpen
             href="#top"
             className="flex items-center gap-2.5 text-[#f5f3ee] hover:text-[#d4ff3a] transition-colors shrink-0"
           >
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-              <path
-                d="M4 17L10 9L16 14L20 6"
-                stroke="#d4ff3a"
-                strokeWidth="1.6"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-              <circle cx="4" cy="17" r="2" fill="#f5f3ee" />
-              <circle cx="10" cy="9" r="2.2" fill="#d4ff3a" />
-              <circle cx="16" cy="14" r="2" fill="#f5f3ee" />
-              <circle cx="20" cy="6" r="2.4" fill="#d4ff3a" />
+            <svg width="24" height="24" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+              <rect width="64" height="64" rx="14" fill="#070709" />
+              <rect x="1.5" y="1.5" width="61" height="61" rx="12.5" stroke="#d4ff3a" strokeOpacity="0.4" strokeWidth="2" />
+              <path d="M14 46 L26 26 L40 36 L50 16" stroke="#d4ff3a" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" />
+              <circle cx="14" cy="46" r="4" fill="#f5f3ee" />
+              <circle cx="26" cy="26" r="4.5" fill="#d4ff3a" />
+              <circle cx="40" cy="36" r="4" fill="#f5f3ee" />
+              <path d="M50 7 L52 14 L59 16 L52 18 L50 25 L48 18 L41 16 L48 14 Z" fill="#d4ff3a" />
+              <circle cx="50" cy="16" r="2.2" fill="#070709" />
             </svg>
             <span className="font-display font-extrabold text-sm tracking-[0.16em] uppercase">
               Constellation
@@ -326,7 +419,7 @@ export const ShowcaseLandingPage: React.FC<ShowcaseLandingPageProps> = ({ onOpen
           {/* Zone 3: Single Primary CTA + Mobile Toggle */}
           <div className="flex items-center gap-2">
             <button
-              onClick={onOpenSimulator}
+              onClick={handleOpenFullSimulator}
               className="hidden sm:inline-flex items-center gap-1.5 h-10 px-4 bg-[#d4ff3a] hover:bg-[#e1ff73] text-[#070709] text-xs font-bold uppercase tracking-[0.08em] rounded-sm transition-colors cursor-pointer"
             >
               Open Simulator
@@ -365,7 +458,7 @@ export const ShowcaseLandingPage: React.FC<ShowcaseLandingPageProps> = ({ onOpen
               <button
                 onClick={() => {
                   setMobileMenuOpen(false);
-                  onOpenSimulator();
+                  handleOpenFullSimulator();
                 }}
                 className="w-full min-h-11 bg-[#d4ff3a] text-[#070709] text-xs font-bold uppercase tracking-[0.1em] rounded-sm flex items-center justify-center gap-2 cursor-pointer"
               >
@@ -405,7 +498,7 @@ export const ShowcaseLandingPage: React.FC<ShowcaseLandingPageProps> = ({ onOpen
               </p>
               <div className="flex flex-wrap items-center gap-3">
                 <button
-                  onClick={onOpenSimulator}
+                  onClick={handleOpenFullSimulator}
                   className="min-h-11 px-5 bg-[#d4ff3a] hover:bg-[#e1ff73] text-[#070709] text-xs font-bold uppercase tracking-[0.09em] rounded-sm inline-flex items-center gap-2 transition-colors cursor-pointer"
                 >
                   Launch Web Simulator
@@ -521,7 +614,7 @@ export const ShowcaseLandingPage: React.FC<ShowcaseLandingPageProps> = ({ onOpen
                   errorLyrics={null}
                   settings={liveSettings}
                   onWordClick={(ms) => {
-                    setLiveTimeMs(ms);
+                    seekLiveCanvas(ms);
                     setIsLivePlaying(true);
                   }}
                 />
@@ -644,7 +737,7 @@ export const ShowcaseLandingPage: React.FC<ShowcaseLandingPageProps> = ({ onOpen
                     </button>
                     <button
                       onClick={() => {
-                        setLiveTimeMs(0);
+                        seekLiveCanvas(0);
                         setIsLivePlaying(true);
                       }}
                       className="w-10 h-10 border border-white/12 hover:border-white/30 text-[#9b9a96] hover:text-[#f5f3ee] rounded-sm flex items-center justify-center transition-colors cursor-pointer shrink-0"
@@ -652,13 +745,36 @@ export const ShowcaseLandingPage: React.FC<ShowcaseLandingPageProps> = ({ onOpen
                     >
                       <RotateCcw className="w-3.5 h-3.5" />
                     </button>
+                    {activeTrack.audioUrl && (
+                      <button
+                        onClick={handleToggleLiveSound}
+                        className={`h-10 px-3 border rounded-sm inline-flex items-center gap-1.5 text-[11px] font-mono uppercase tracking-wider transition-colors cursor-pointer shrink-0 ${
+                          !isLiveMuted
+                            ? 'border-[#d4ff3a]/70 bg-[#d4ff3a]/14 text-[#d4ff3a]'
+                            : 'border-white/15 bg-[#070709] text-[#f5f3ee] hover:border-[#d4ff3a]'
+                        }`}
+                        title={isLiveMuted ? 'Unmute synced track audio' : 'Mute track audio'}
+                      >
+                        {isLiveMuted ? (
+                          <>
+                            <VolumeX className="w-3.5 h-3.5 text-[#d4ff3a]" />
+                            <span>Sound</span>
+                          </>
+                        ) : (
+                          <>
+                            <Volume2 className="w-3.5 h-3.5 text-[#d4ff3a]" />
+                            <span>Synced</span>
+                          </>
+                        )}
+                      </button>
+                    )}
                   </div>
 
                   <div className="min-w-0">
-                    <div className="text-xs sm:text-sm font-bold text-[#f5f3ee] truncate max-w-[180px] sm:max-w-[200px]">
+                    <div className="text-xs sm:text-sm font-bold text-[#f5f3ee] truncate max-w-[160px] sm:max-w-[190px]">
                       {activeTrack.title}
                     </div>
-                    <div className="text-[11px] text-[#9b9a96] truncate max-w-[180px] sm:max-w-[200px]">
+                    <div className="text-[11px] text-[#9b9a96] truncate max-w-[160px] sm:max-w-[190px]">
                       {activeTrack.artist}
                     </div>
                   </div>
@@ -702,7 +818,7 @@ export const ShowcaseLandingPage: React.FC<ShowcaseLandingPageProps> = ({ onOpen
                 </div>
 
                 <button
-                  onClick={onOpenSimulator}
+                  onClick={handleOpenFullSimulator}
                   className="hidden md:inline-flex items-center gap-1.5 text-xs font-mono uppercase tracking-wider text-[#d4ff3a] hover:underline shrink-0 cursor-pointer"
                 >
                   Full Audio &amp; Search
@@ -1062,7 +1178,7 @@ export const ShowcaseLandingPage: React.FC<ShowcaseLandingPageProps> = ({ onOpen
               </p>
             </div>
             <button
-              onClick={onOpenSimulator}
+              onClick={handleOpenFullSimulator}
               className="min-h-12 px-6 bg-[#d4ff3a] hover:bg-[#e1ff73] text-[#070709] text-xs font-bold uppercase tracking-[0.1em] rounded-sm inline-flex items-center justify-center gap-2 transition-colors shrink-0 cursor-pointer"
             >
               Launch Full Simulator
@@ -1094,7 +1210,7 @@ export const ShowcaseLandingPage: React.FC<ShowcaseLandingPageProps> = ({ onOpen
               Install
             </a>
             <button
-              onClick={onOpenSimulator}
+              onClick={handleOpenFullSimulator}
               className="text-[#d4ff3a] hover:underline cursor-pointer"
             >
               Simulator

@@ -119,6 +119,25 @@ export async function fetchAudioPreview(title: string, artist: string): Promise<
 // Preset tracks with synced lyrics for instant out-of-the-box demo
 export const PRESET_TRACKS: TrackInfo[] = [
   {
+    title: 'Die With A Smile',
+    artist: 'Lady Gaga & Bruno Mars',
+    album: 'Die With A Smile',
+    durationMs: 30000,
+    uri: 'spotify:track:2plbrEY59IikOBgBGLjaoe',
+    coverUrl: 'https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/11/ae/f2/11aef294-f57c-bab9-c9fc-529162984e62/24UMGIM85348.rgb.jpg/600x600bb.jpg',
+    audioUrl: '/die-with-a-smile.m4a',
+    presetLrc: `[00:00.00] ...tomorrow
+[00:01.40] So I'ma love you every night like it's the last night
+[00:05.45] Like it's the last night
+[00:07.78] If the world was ending
+[00:10.65] I'd wanna be next to
+[00:13.15] you...
+[00:16.64] If the party was over
+[00:19.69] And our time on Earth was
+[00:21.90] through...
+[00:25.64] I'd wanna hold you just for a while`,
+  },
+  {
     title: 'Starboy',
     artist: 'The Weeknd, Daft Punk',
     album: 'Starboy',
